@@ -51,3 +51,6 @@ yarn-error.log*
 /.wrangler
 .dev.vars*
 !.dev.vars.example
+
+# ── Local images we may not publish ──────────────────────────
+/src/assets/estate/

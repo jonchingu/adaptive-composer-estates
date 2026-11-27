@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, ChevronDown, Eye, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { BuyDetail } from "@/pages/estate/BuyDetail";
 import {
   applyFilters,
   DISTRICTS,
@@ -54,17 +55,31 @@ const BED_OPTIONS = [
 
 type Menu = "district" | "kind" | "price" | "area" | "beds" | "tag" | null;
 
+function saleIdFromLocation(): string | null {
+  const path = window.location.pathname.replace(/\/+$/, "");
+  const match = path.match(/^\/estate\/([^/]+)$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 export function EstatePage() {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<Listing | null>(null);
+  const [saleId, setSaleId] = useState<string | null>(saleIdFromLocation);
   const [menu, setMenu] = useState<Menu>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const saleListing = saleId ? (LISTINGS.find((listing) => listing.id === saleId && listing.deal === "sale") ?? null) : null;
 
   useEffect(() => {
-    document.title = "One Say 壹居";
+    document.title = saleListing ? `${saleListing.name} · One Say` : "One Say 壹居";
+  }, [saleListing]);
+
+  useEffect(() => {
+    const sync = () => setSaleId(saleIdFromLocation());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
   }, []);
 
   useEffect(() => {
@@ -84,6 +99,22 @@ export function EstatePage() {
     setMenu(null);
   };
 
+  const openSale = (id: string) => {
+    setSelected(null);
+    setMenu(null);
+    window.history.pushState({ sale: id }, "", `/estate/${id}`);
+    setSaleId(id);
+  };
+
+  const closeSale = () => {
+    if (window.history.state?.sale) {
+      window.history.back();
+      return;
+    }
+    window.history.pushState(null, "", "/estate");
+    setSaleId(null);
+  };
+
   const submitSearch = () => {
     const text = draft.trim();
     if (!text) return;
@@ -94,29 +125,27 @@ export function EstatePage() {
     setMenu(null);
   };
 
+  if (saleId) {
+    return (
+      <div className="min-h-full bg-white text-[#1f1f1f]">
+        <EstateTopBar onHome={closeSale} />
+        {saleListing ? (
+          <BuyDetail listing={saleListing} onBack={closeSale} />
+        ) : (
+          <div className="mx-auto max-w-3xl px-6 py-16">
+            <p className="text-[16px]">找不到這個買盤。</p>
+            <button type="button" onClick={closeSale} className="mt-4 text-[14px] text-[#48020c] underline">
+              返回樓盤
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-full bg-[#f7f6f3] text-[#1c1b19]">
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#eceae6] bg-white px-6">
-        <a href="/estate" className="flex items-center gap-2 text-[22px] font-semibold tracking-tight">
-          <Mark />
-          One Say
-        </a>
-        <div className="flex items-center gap-2">
-          <IconButton label="瀏覽紀錄">
-            <Eye className="size-[18px]" />
-          </IconButton>
-          <IconButton label="收藏">
-            <Bookmark className="size-[18px]" />
-          </IconButton>
-          <button type="button" className="ml-1 inline-flex h-9 items-center gap-1 rounded-full border border-[#e4e1db] px-3 text-[13px]">
-            中文
-            <ChevronDown className="size-3.5" />
-          </button>
-          <button type="button" className="ml-1 h-9 rounded-full bg-[#3a1218] px-4 text-[13px] font-medium text-white">
-            登入
-          </button>
-        </div>
-      </header>
+      <EstateTopBar />
 
       {searching ? (
         <SearchBar
@@ -287,7 +316,10 @@ export function EstatePage() {
             <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {results.map((listing) => (
                 <li key={listing.id}>
-                  <ListingCard listing={listing} onOpen={() => setSelected(listing)} />
+                  <ListingCard
+                    listing={listing}
+                    onOpen={() => (listing.deal === "sale" ? openSale(listing.id) : setSelected(listing))}
+                  />
                 </li>
               ))}
             </ul>
@@ -479,6 +511,44 @@ function MenuItem({ on, onClick, children }: { on: boolean; onClick: () => void;
     >
       {children}
     </button>
+  );
+}
+
+function EstateTopBar({ onHome }: { onHome?: () => void }) {
+  const brand = (
+    <>
+      <Mark />
+      One Say
+    </>
+  );
+  const className = "flex items-center gap-2 text-[22px] font-semibold tracking-tight";
+  return (
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#eceae6] bg-white px-6">
+      {onHome ? (
+        <button type="button" onClick={onHome} className={className}>
+          {brand}
+        </button>
+      ) : (
+        <a href="/estate" className={className}>
+          {brand}
+        </a>
+      )}
+      <div className="flex items-center gap-2">
+        <IconButton label="瀏覽紀錄">
+          <Eye className="size-[18px]" />
+        </IconButton>
+        <IconButton label="收藏">
+          <Bookmark className="size-[18px]" />
+        </IconButton>
+        <button type="button" className="ml-1 inline-flex h-9 items-center gap-1 rounded-full border border-[#e4e1db] px-3 text-[13px]">
+          中文
+          <ChevronDown className="size-3.5" />
+        </button>
+        <button type="button" className="ml-1 h-9 rounded-full bg-[#3a1218] px-4 text-[13px] font-medium text-white">
+          登入
+        </button>
+      </div>
+    </header>
   );
 }
 

@@ -15,7 +15,7 @@ const ROUTES: Record<string, () => React.ReactNode> = {
 
 export function App() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
-  const Page = ROUTES[path] ?? NotFoundPage;
+  const Page = path === "/estate" || /^\/estate\/[^/]+$/.test(path) ? EstatePage : (ROUTES[path] ?? NotFoundPage);
   return (
     <TooltipProvider>
       <ErrorBoundary>
