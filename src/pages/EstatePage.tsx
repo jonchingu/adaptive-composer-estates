@@ -1,0 +1,501 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Bookmark, ChevronDown, Eye, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import {
+  applyFilters,
+  DISTRICTS,
+  EMPTY_FILTERS,
+  filtersFromQuery,
+  hasActiveFilters,
+  KINDS,
+  LISTINGS,
+  priceLabel,
+  TAGS,
+  unitPrice,
+  type DealFilter,
+  type Filters,
+  type Listing,
+} from "@/lib/estate/catalog";
+import { cn } from "@/lib/utils";
+
+const DEALS: { id: DealFilter; label: string }[] = [
+  { id: "all", label: "所有樓盤" },
+  { id: "sale", label: "買樓" },
+  { id: "rent", label: "租屋" },
+];
+
+const PRICE_OPTIONS = {
+  sale: [
+    { id: "any" as const, label: "不限" },
+    { id: "low" as const, label: "800萬以下" },
+    { id: "mid" as const, label: "800–1,500萬" },
+    { id: "high" as const, label: "1,500萬以上" },
+  ],
+  rent: [
+    { id: "any" as const, label: "不限" },
+    { id: "low" as const, label: "$12,000 以下" },
+    { id: "mid" as const, label: "$12,000–20,000" },
+    { id: "high" as const, label: "$20,000 以上" },
+  ],
+};
+
+const AREA_OPTIONS = [
+  { id: "any" as const, label: "不限" },
+  { id: "small" as const, label: "500 呎以下" },
+  { id: "mid" as const, label: "500–800 呎" },
+  { id: "large" as const, label: "800 呎以上" },
+];
+
+const BED_OPTIONS = [
+  { id: 0 as const, label: "不限" },
+  { id: 1 as const, label: "1 房" },
+  { id: 2 as const, label: "2 房" },
+  { id: 3 as const, label: "3 房或以上" },
+];
+
+type Menu = "district" | "kind" | "price" | "area" | "beds" | "tag" | null;
+
+export function EstatePage() {
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [selected, setSelected] = useState<Listing | null>(null);
+  const [menu, setMenu] = useState<Menu>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    document.title = "One Say 壹居";
+  }, []);
+
+  useEffect(() => {
+    const close = (event: MouseEvent) => {
+      if (!barRef.current?.contains(event.target as Node)) setMenu(null);
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, []);
+
+  const results = useMemo(() => applyFilters(LISTINGS, filters, searching ? query : ""), [filters, query, searching]);
+  const showCount = filters.deal !== "all" || hasActiveFilters(filters) || searching;
+  const priceKey = filters.deal === "rent" ? "rent" : "sale";
+
+  const patch = (next: Partial<Filters>) => {
+    setFilters((current) => ({ ...current, ...next }));
+    setMenu(null);
+  };
+
+  const submitSearch = () => {
+    const text = draft.trim();
+    if (!text) return;
+    setQuery(text);
+    setFilters((current) => filtersFromQuery(text, current));
+    setSearching(true);
+    setSelected(null);
+    setMenu(null);
+  };
+
+  return (
+    <div className="min-h-full bg-[#f7f6f3] text-[#1c1b19]">
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#eceae6] bg-white px-6">
+        <a href="/estate" className="flex items-center gap-2 text-[22px] font-semibold tracking-tight">
+          <Mark />
+          One Say
+        </a>
+        <div className="flex items-center gap-2">
+          <IconButton label="瀏覽紀錄">
+            <Eye className="size-[18px]" />
+          </IconButton>
+          <IconButton label="收藏">
+            <Bookmark className="size-[18px]" />
+          </IconButton>
+          <button type="button" className="ml-1 inline-flex h-9 items-center gap-1 rounded-full border border-[#e4e1db] px-3 text-[13px]">
+            中文
+            <ChevronDown className="size-3.5" />
+          </button>
+          <button type="button" className="ml-1 h-9 rounded-full bg-[#3a1218] px-4 text-[13px] font-medium text-white">
+            登入
+          </button>
+        </div>
+      </header>
+
+      {searching ? (
+        <SearchBar
+          query={query}
+          onClose={() => {
+            setSearching(false);
+            setQuery("");
+            setDraft("");
+          }}
+        />
+      ) : (
+        <Hero
+          value={draft}
+          onChange={setDraft}
+          onSubmit={submitSearch}
+        />
+      )}
+
+      <main className={cn("mx-auto w-full max-w-[1247px] px-4 pb-24", searching && "grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]")}>
+        <section>
+          {!searching && (
+            <>
+              <div className="mt-2 grid grid-cols-3 border-b border-[#e6e2dc]" role="tablist" aria-label="樓盤類別">
+                {DEALS.map((deal) => {
+                  const on = filters.deal === deal.id;
+                  return (
+                    <button
+                      key={deal.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      onClick={() => patch({ deal: deal.id })}
+                      className={cn(
+                        "h-[52px] text-[18px] font-medium",
+                        on ? "border-b-2 border-[#7a2430] text-[#1c1b19]" : "text-[#8a8680]",
+                      )}
+                    >
+                      {deal.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div ref={barRef} className="relative flex flex-wrap items-center gap-2 py-3">
+                <button
+                  type="button"
+                  className="inline-flex h-9 items-center gap-2 rounded-full border border-[#e4e1db] bg-white px-3 text-[13px]"
+                  onClick={() => setMenu(null)}
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  所有篩選條件
+                </button>
+                <FilterChip label={filters.district ?? "區域"} active={!!filters.district} open={menu === "district"} onClick={() => setMenu(menu === "district" ? null : "district")} />
+                <FilterChip
+                  label={filters.kinds.length ? `類別(${filters.kinds.length})` : "類別"}
+                  active={filters.kinds.length > 0}
+                  open={menu === "kind"}
+                  onClick={() => setMenu(menu === "kind" ? null : "kind")}
+                />
+                <FilterChip
+                  label={filters.deal === "rent" ? "租金" : "售價"}
+                  active={filters.price !== "any"}
+                  open={menu === "price"}
+                  onClick={() => setMenu(menu === "price" ? null : "price")}
+                />
+                <FilterChip label="面積" active={filters.area !== "any"} open={menu === "area"} onClick={() => setMenu(menu === "area" ? null : "area")} />
+                <FilterChip
+                  label={filters.beds === 0 ? "房間數量" : BED_OPTIONS.find((option) => option.id === filters.beds)?.label ?? "房間數量"}
+                  active={filters.beds !== 0}
+                  open={menu === "beds"}
+                  onClick={() => setMenu(menu === "beds" ? null : "beds")}
+                />
+                <FilterChip label={filters.tag ?? "標籤"} active={!!filters.tag} open={menu === "tag"} onClick={() => setMenu(menu === "tag" ? null : "tag")} />
+                <button
+                  type="button"
+                  className="ml-auto inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] text-[#5c5954] hover:bg-white"
+                  onClick={() => setFilters({ ...EMPTY_FILTERS, deal: filters.deal })}
+                >
+                  清除選項
+                  <X className="size-3.5" />
+                </button>
+                {menu === "district" && (
+                  <MenuBox>
+                    <MenuItem on={filters.district === null} onClick={() => patch({ district: null })}>
+                      全港
+                    </MenuItem>
+                    {DISTRICTS.map((district) => (
+                      <MenuItem key={district} on={filters.district === district} onClick={() => patch({ district })}>
+                        {district}
+                      </MenuItem>
+                    ))}
+                  </MenuBox>
+                )}
+                {menu === "kind" && (
+                  <MenuBox className="left-[168px]">
+                    {KINDS.map((kind) => {
+                      const on = filters.kinds.includes(kind);
+                      return (
+                        <MenuItem
+                          key={kind}
+                          on={on}
+                          onClick={() =>
+                            setFilters((current) => ({
+                              ...current,
+                              kinds: on ? current.kinds.filter((item) => item !== kind) : [...current.kinds, kind],
+                            }))
+                          }
+                        >
+                          {kind}
+                        </MenuItem>
+                      );
+                    })}
+                  </MenuBox>
+                )}
+                {menu === "price" && (
+                  <MenuBox className="left-[336px]">
+                    {PRICE_OPTIONS[priceKey].map((option) => (
+                      <MenuItem key={option.id} on={filters.price === option.id} onClick={() => patch({ price: option.id })}>
+                        {option.label}
+                      </MenuItem>
+                    ))}
+                  </MenuBox>
+                )}
+                {menu === "area" && (
+                  <MenuBox className="left-[500px]">
+                    {AREA_OPTIONS.map((option) => (
+                      <MenuItem key={option.id} on={filters.area === option.id} onClick={() => patch({ area: option.id })}>
+                        {option.label}
+                      </MenuItem>
+                    ))}
+                  </MenuBox>
+                )}
+                {menu === "beds" && (
+                  <MenuBox className="left-[660px]">
+                    {BED_OPTIONS.map((option) => (
+                      <MenuItem key={option.id} on={filters.beds === option.id} onClick={() => patch({ beds: option.id })}>
+                        {option.label}
+                      </MenuItem>
+                    ))}
+                  </MenuBox>
+                )}
+                {menu === "tag" && (
+                  <MenuBox className="left-[820px]">
+                    <MenuItem on={filters.tag === null} onClick={() => patch({ tag: null })}>
+                      全部標籤
+                    </MenuItem>
+                    {TAGS.map((tag) => (
+                      <MenuItem key={tag} on={filters.tag === tag} onClick={() => patch({ tag })}>
+                        {tag}
+                      </MenuItem>
+                    ))}
+                  </MenuBox>
+                )}
+              </div>
+            </>
+          )}
+
+          {showCount && (
+            <p className="pb-3 text-[15px] text-[#3d3a36]">
+              {results.length} 個結果 · 已按最近更新及低於市價排序
+            </p>
+          )}
+
+          {results.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-[#ddd9d2] bg-white px-6 py-16 text-center text-[15px] text-[#6d6962]">
+              沒有符合的樓盤。清除選項或改一個篩選，結果會即時更新。
+            </p>
+          ) : (
+            <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {results.map((listing) => (
+                <li key={listing.id}>
+                  <ListingCard listing={listing} onOpen={() => setSelected(listing)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        {searching && <Assistant query={query} results={results} />}
+      </main>
+
+      {selected && <Detail listing={selected} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}
+
+function Hero({ value, onChange, onSubmit }: { value: string; onChange: (value: string) => void; onSubmit: () => void }) {
+  return (
+    <section className="relative h-[400px] overflow-hidden bg-[#12343c]">
+      <div className="absolute inset-0 bg-[radial-gradient(90%_80%_at_70%_20%,#d7e7ea_0%,transparent_42%),linear-gradient(115deg,#0e2c33_0%,#1d4c4a_38%,#8f6a45_72%,#c4b39a_100%)]" />
+      <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#f7f6f3] to-transparent" />
+      <div className="relative mx-auto flex h-full max-w-[572px] flex-col items-center justify-center px-4 text-center text-white">
+        <div className="flex items-center gap-2">
+          <span className="text-[40px] font-semibold tracking-tight">One Say</span>
+          <span className="mt-2 rounded-full bg-white/20 px-2 py-0.5 text-[11px] tracking-wide">BETA</span>
+        </div>
+        <p className="mt-3 text-[22px] leading-8">AI 搵樓，AI 放盤，香港地產更快一步。</p>
+        <form
+          className="mt-5 flex h-12 w-full max-w-[520px] items-center gap-2 rounded-full bg-white/95 px-4 text-left text-[#1c1b19] shadow-lg"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSubmit();
+          }}
+        >
+          <Sparkles className="size-4 shrink-0 text-[#7a2430]" />
+          <input
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            placeholder="您理想的住宿，一句完美搭配。"
+            aria-label="搜尋樓盤"
+            className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[#9a958c]"
+          />
+          <button type="submit" aria-label="搜尋" className="grid size-9 place-items-center rounded-full bg-[#f3f1ec]">
+            <Search className="size-4" />
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function SearchBar({ query, onClose }: { query: string; onClose: () => void }) {
+  return (
+    <div className="flex items-center justify-end gap-3 border-b border-[#eceae6] bg-white px-6 py-3">
+      <p className="mr-auto max-w-[50%] truncate text-[15px] text-[#3d3a36]">{query}</p>
+      <button type="button" aria-label="關閉搜尋" onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]">
+        <X className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void }) {
+  const price = priceLabel(listing);
+  return (
+    <button type="button" onClick={onOpen} className="block w-full overflow-hidden rounded-2xl bg-white text-left shadow-[0_8px_24px_rgba(40,30,20,0.06)]">
+      <span className="relative block h-40" style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}>
+        <span className="absolute top-3 left-3 rounded-full bg-black/45 px-2 py-0.5 text-[12px] text-white">{listing.tags[0]}</span>
+        <span className="absolute right-3 bottom-3 rounded-full bg-[#1f7a4d] px-2 py-1 text-[12px] text-white">低於同區均價 {listing.belowMarket}%</span>
+      </span>
+      <span className="block px-3 py-3">
+        <span className="flex items-start justify-between gap-3">
+          <span className="text-[16px] font-medium">{listing.name}</span>
+          <span className="shrink-0 text-right">
+            <span className="mr-1 text-[11px] text-[#6d6962]">{price.mark}</span>
+            <span className="text-[16px] font-semibold">{price.amount}</span>
+          </span>
+        </span>
+        <span className="mt-1 block text-[13px] text-[#6d6962]">{unitPrice(listing)}</span>
+        <span className="mt-2 inline-flex rounded-full bg-[#f3f1ec] px-2 py-1 text-[12px] text-[#3d3a36]">
+          {listing.beds} 房 {listing.baths} 浴室
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function Assistant({ query, results }: { query: string; results: Listing[] }) {
+  const sample = results.slice(0, 2);
+  return (
+    <aside className="sticky top-20 h-fit rounded-2xl border border-[#eceae6] bg-white p-4">
+      <p className="rounded-2xl bg-[#f3f1ec] px-3 py-2 text-[13px] leading-5">{query}</p>
+      <p className="mt-4 flex items-center gap-2 text-[14px] font-semibold">
+        <Sparkles className="size-4 text-[#7a2430]" />
+        One Says
+      </p>
+      <div className="mt-2 space-y-3 text-[13px] leading-6 text-[#3d3a36]">
+        <p>篩選已經套用，結果會隨着類別、租金或售價即時更新。今次有 {results.length} 個樓盤符合。</p>
+        {sample.map((listing, index) => (
+          <p key={listing.id}>
+            {index + 1}. {listing.name} · {listing.district} · {priceLabel(listing).amount} · {listing.beds} 房 {listing.sqft} 呎
+          </p>
+        ))}
+        {results.length === 0 && <p>沒有對得上的盤。放寬地區或價錢，列表會立刻重排。</p>}
+      </div>
+    </aside>
+  );
+}
+
+function Detail({ listing, onClose }: { listing: Listing; onClose: () => void }) {
+  const price = priceLabel(listing);
+  const sale = listing.deal === "sale";
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={onClose}>
+      <article
+        className="h-full w-full max-w-[560px] overflow-y-auto bg-white p-6 shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <p className="text-[13px] text-[#6d6962]">{sale ? "買樓" : "租屋"} / {listing.district} / {listing.kind}</p>
+          <button type="button" aria-label="關閉" onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]">
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="mt-4 h-48 rounded-2xl" style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }} />
+        <h2 className="mt-5 text-[28px] leading-9 font-semibold">{listing.name}</h2>
+        <p className="mt-1 text-[14px] text-[#6d6962]">{listing.address} · 最後更新於 {listing.updated}</p>
+        <p className="mt-3 text-[24px] font-semibold">
+          <span className="mr-1 text-[14px] font-normal text-[#6d6962]">{price.mark}</span>
+          {price.amount}
+        </p>
+        <p className="mt-4 text-[15px] leading-7">{listing.summary}</p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          {listing.tags.map((tag) => (
+            <span key={tag} className="rounded-full bg-[#f3f1ec] px-3 py-1 text-[13px]">
+              {tag}
+            </span>
+          ))}
+        </div>
+        <h3 className="mt-8 text-[18px] font-semibold">詳情</h3>
+        <dl className="mt-3 grid grid-cols-3 gap-3">
+          <Fact k="實用面積" v={`${listing.sqft.toLocaleString("en-HK")} 呎`} />
+          <Fact k="間隔" v={`${listing.beds} 房 ${listing.baths} 浴室`} />
+          <Fact k="樓層" v={listing.floor} />
+        </dl>
+        <p className="mt-4 text-[13px] text-[#6d6962]">{unitPrice(listing)} · {sale ? "自住 / 投資" : "月租已包差餉"}</p>
+      </article>
+    </div>
+  );
+}
+
+function Fact({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="rounded-xl bg-[#f7f6f3] p-3">
+      <dt className="text-[12px] text-[#6d6962]">{k}</dt>
+      <dd className="mt-1 text-[15px] font-medium">{v}</dd>
+    </div>
+  );
+}
+
+function FilterChip({ label, active, open, onClick }: { label: string; active: boolean; open: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-9 items-center gap-1 rounded-full border px-3 text-[13px]",
+        active ? "border-[#7a2430] bg-[#f8eee9] text-[#7a2430]" : "border-[#e4e1db] bg-white",
+      )}
+    >
+      {label}
+      <ChevronDown className="size-3.5" />
+    </button>
+  );
+}
+
+function MenuBox({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("absolute top-12 left-0 z-20 min-w-[180px] rounded-xl border border-[#eceae6] bg-white p-1 shadow-lg", className)}>
+      {children}
+    </div>
+  );
+}
+
+function MenuItem({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn("block w-full rounded-lg px-3 py-2 text-left text-[13px] hover:bg-[#f7f6f3]", on && "bg-[#f8eee9] text-[#7a2430]")}
+    >
+      {children}
+    </button>
+  );
+}
+
+function IconButton({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-label={label} className="grid size-9 place-items-center rounded-full text-[#3d3a36] hover:bg-[#f3f1ec]">
+      {children}
+    </button>
+  );
+}
+
+function Mark() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
+      <rect width="22" height="22" rx="6" fill="#7a2430" />
+      <path d="M6 15.5 11 6l5 9.5" fill="none" stroke="white" strokeWidth="1.6" />
+      <path d="M8.2 12.2h5.6" stroke="white" strokeWidth="1.6" />
+    </svg>
+  );
+}
