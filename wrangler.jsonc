@@ -42,8 +42,8 @@
     "USE_MOCK": "false",
     // "d1" serves estates from the database; "fixtures" serves the in-memory mock (no migrations needed).
     "ESTATES_SOURCE": "d1",
-    // Honour the HUD's x-mock-latency / x-mock-fail headers. Set to "false" in production.
-    "SIMULATE_LATENCY": "true",
+    // Honour the HUD's x-mock-latency / x-mock-fail headers. Off in production; .dev.vars turns it on locally.
+    "SIMULATE_LATENCY": "false",
     // Observations at or above this confidence are applied to estates automatically; the rest wait for review.
     "AUTO_APPLY_CONFIDENCE": "0.85",
     "EXTRACT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",

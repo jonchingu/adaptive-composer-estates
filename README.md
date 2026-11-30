@@ -27,6 +27,7 @@ Requires [Bun](https://bun.sh) 1.2+.
 
 ```bash
 bun install
+cp .dev.vars.example .dev.vars   # local settings: turns on the mock latency controls
 bun run db:migrate   # create the local D1 database and load the six sample estates
 bun dev
 ```
@@ -35,10 +36,7 @@ Open http://localhost:3000 and start typing. Press <kbd>/</kbd> to see every car
 
 ### Use the online Jev model (optional)
 
-```bash
-cp .dev.vars.example .dev.vars
-# then set TYPESAFE_API_KEY=... (get one at https://console.typesafe.ai/keys)
-```
+In `.dev.vars` (copied from `.dev.vars.example` in [Quick start](#quick-start)), set `TYPESAFE_API_KEY=...` (get one at https://console.typesafe.ai/keys).
 
 Restart `bun dev`. The latency readout in the bottom-right corner switches from `jev-offline` to `jev-1.13.0`. The key is only ever read by the Worker (`/api/intent`); it never reaches the browser. If the API is unreachable or rate-limited, Shapeshift quietly falls back to offline mode.
 
@@ -49,11 +47,12 @@ Restart `bun dev`. The latency readout in the bottom-right corner switches from 
 | `USE_MOCK` | `false` | `true` forces the Worker offline even with a key. |
 | `VITE_USE_MOCK` | `false` | In `.env.local`: classify in the browser and skip `/api/intent` entirely. |
 | `ESTATES_SOURCE` | `d1` | `fixtures` serves estates from the in-memory mock instead of D1. |
-| `SIMULATE_LATENCY` | `true` | Honour the estates HUD's latency/failure headers. Turn off in production. |
+| `SIMULATE_LATENCY` | `false` | `true` honours the estates HUD's latency/failure headers. `.dev.vars.example` turns it on for local dev. |
+| `ADMIN_TOKEN` | _(empty)_ | Secret. Bearer token for `/api/ingest`, at least 32 characters. Unset or shorter refuses every ingest request. |
 | `AUTO_APPLY_CONFIDENCE` | `0.85` | Ingested observations this confident are applied without review. |
 | `EXTRACT_MODEL` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Workers AI model that turns document text into observations. |
 
-Everything except the key lives in `vars` in `wrangler.jsonc`.
+Everything except the two secrets lives in `vars` in `wrangler.jsonc`.
 
 ## Card types
 
@@ -148,8 +147,14 @@ Everything runs on Cloudflare: the SPA is served as Workers static assets, and `
 ```
 /api/intent     POST   Jev or the offline classifier (the keystroke path: fast, never fails loudly)
 /api/estates    GET    ranked search · /:id detail · /saved list and toggle      → D1
-/api/ingest     POST   upload a file, or /sql to register a query                → R2 + Queue
+/api/ingest     POST   upload a file, or /sql to register a query (token)        → R2 + Queue
 /api/stars      GET    GitHub star count, edge-cached for an hour
+```
+
+**Authentication.** Every `/api/ingest` route, reads included, needs `Authorization: Bearer $ADMIN_TOKEN` and answers 401 otherwise. The check is middleware on the ingest router (`worker/auth.ts`), so it applies on the Worker's own URL and covers routes added there later. The other routes are public because the browser app calls them; the token is for operators and scripts and must never go into `src/` or a `VITE_*` variable.
+
+```bash
+curl -H "Authorization: Bearer $ADMIN_TOKEN" -F file=@brochure.pdf http://localhost:3000/api/ingest
 ```
 
 **Ingestion.** Any source becomes text, the text becomes typed *observations*, and only observations ever change an estate:
@@ -177,11 +182,13 @@ wrangler r2 bucket create estates-sources
 bun run deploy                 # builds, creates the D1 database on first deploy, ships
 bun run db:migrate:remote      # schema + the six fixture estates (0002_seed_fixtures.sql)
 wrangler secret put TYPESAFE_API_KEY
+openssl rand -hex 32           # generate a token and keep it in a password manager
+wrangler secret put ADMIN_TOKEN # paste it; /api/ingest answers 401 until this is set
 ```
 
 **Or deploy everything to Vercel (no Cloudflare account):** the same API (`worker/app.ts`) also runs as one Vercel Node.js function. `bun run build:vercel` writes `.vercel/output` (Build Output API v3): the SPA as static files, the API bundled by `vite.vercel.config.ts` into `functions/api.func`, and routing that sends `/api/*` to the function and everything else to `index.html`. `vercel.json` points Vercel at that script, so connecting the repo is all it takes.
 
-On Vercel, estates come from the in-memory fixtures (`ESTATES_SOURCE=fixtures`), saved items live in function memory (so they can reset when an instance recycles), and `/api/ingest` answers 503: D1, R2, Queues and Workers AI are Cloudflare-only. Optional env vars: `TYPESAFE_API_KEY` (online Jev model) and `SIMULATE_LATENCY=true` (lets the HUD's latency/failure controls act on requests; off by default).
+On Vercel, estates come from the in-memory fixtures (`ESTATES_SOURCE=fixtures`), saved items live in function memory (so they can reset when an instance recycles), and `/api/ingest` answers 503: D1, R2, Queues and Workers AI are Cloudflare-only. `ADMIN_TOKEN` is not used there. Optional env vars: `TYPESAFE_API_KEY` (online Jev model) and `SIMULATE_LATENCY=true` (lets the HUD's latency/failure controls act on requests; off by default).
 
 ## Development
 

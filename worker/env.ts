@@ -15,6 +15,8 @@ export type Env = {
   EXTRACT_MODEL: string;
   /** Secret: `wrangler secret put TYPESAFE_API_KEY`, or .dev.vars locally. */
   TYPESAFE_API_KEY?: string;
+  /** Secret: bearer token for /api/ingest. Unset or under 32 characters refuses every request there. */
+  ADMIN_TOKEN?: string;
 };
 
 export type IngestMessage = { sourceId: string };
