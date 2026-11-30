@@ -15,6 +15,10 @@ TYPESAFE_API_KEY=
 # ingest request answers 401. Use a different value in production.
 ADMIN_TOKEN=
 
+# Only when a proxy sits in front of the Worker: the secret it sends as x-proxy-secret (32+ characters)
+# so the per-IP limit on /api/intent can count visitors instead of the proxy. Leave empty otherwise.
+PROXY_SECRET=
+
 # Local only: honour the HUD's latency/failure controls. wrangler.jsonc turns this off for production.
 SIMULATE_LATENCY=true
 

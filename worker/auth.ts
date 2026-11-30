@@ -7,7 +7,7 @@ export const MIN_ADMIN_TOKEN_LENGTH = 32;
 const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
 
 /** Compares SHA-256 digests, so the time taken depends on neither where the strings differ nor how long the secret is. */
-async function sameToken(given: string, expected: string) {
+export async function sameToken(given: string, expected: string) {
   const [a, b] = await Promise.all([digest(given), digest(expected)]);
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];

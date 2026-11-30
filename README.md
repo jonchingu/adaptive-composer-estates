@@ -38,13 +38,15 @@ Open http://localhost:3000 and start typing. Press <kbd>/</kbd> to see every car
 
 In `.dev.vars` (copied from `.dev.vars.example` in [Quick start](#quick-start)), set `TYPESAFE_API_KEY=...` (get one at https://console.typesafe.ai/keys).
 
-Restart `bun dev`. The latency readout in the bottom-right corner switches from `jev-offline` to `jev-1.13.0`. The key is only ever read by the Worker (`/api/intent`); it never reaches the browser. If the API is unreachable or rate-limited, Shapeshift quietly falls back to offline mode.
+Restart `bun dev`. The latency readout in the bottom-right corner switches from `jev-offline` to `jev-1.13.0`. The key is only ever read by the Worker (`/api/intent`); it never reaches the browser. If the API is unreachable or rate-limited, Shapeshift quietly falls back to offline mode. Run `bun run db:migrate` first: paid calls are counted in D1, and without that table every request stays offline (see [Limits on paid calls](#limits-on-paid-calls)).
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | _(empty)_ | Secret (`.dev.vars`, or `wrangler secret put`). Enables the online model. Empty or placeholder values keep you offline. |
 | `JEV_MODEL` | `jev-1.13.0` | Pinned model version. |
 | `USE_MOCK` | `false` | `true` forces the Worker offline even with a key. |
+| `JEV_DAILY_LIMIT` | `5000` | Most paid Jev calls per UTC day, across everyone. `0` means none. |
+| `PROXY_SECRET` | _(empty)_ | Secret, only for a proxy in front of the Worker. See [Limits on paid calls](#limits-on-paid-calls). |
 | `VITE_USE_MOCK` | `false` | In `.env.local`: classify in the browser and skip `/api/intent` entirely. |
 | `ESTATES_SOURCE` | `d1` | `fixtures` serves estates from the in-memory mock instead of D1. |
 | `SIMULATE_LATENCY` | `false` | `true` honours the estates HUD's latency/failure headers. `.dev.vars.example` turns it on for local dev. |
@@ -52,7 +54,7 @@ Restart `bun dev`. The latency readout in the bottom-right corner switches from 
 | `AUTO_APPLY_CONFIDENCE` | `0.85` | Ingested observations this confident are applied without review. |
 | `EXTRACT_MODEL` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Workers AI model that turns document text into observations. |
 
-Everything except the two secrets lives in `vars` in `wrangler.jsonc`.
+Everything except the three secrets lives in `vars` in `wrangler.jsonc`.
 
 ## Card types
 
@@ -157,6 +159,18 @@ Everything runs on Cloudflare: the SPA is served as Workers static assets, and `
 curl -H "Authorization: Bearer $ADMIN_TOKEN" -F file=@brochure.pdf http://localhost:3000/api/ingest
 ```
 
+#### Limits on paid calls
+
+`/api/intent` is public, so the Worker limits what it can spend (`worker/intent-limit.ts`). Over a limit it answers 200 with the offline classifier and makes no upstream call, so typing keeps working. Cache hits and offline answers don't count.
+
+- **Per client IP:** 60 paid calls per 60 seconds, through Cloudflare's [rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) (`ratelimits` in `wrangler.jsonc`). It counts separately in each Cloudflare location and is eventually consistent: a burst, or a caller spread across locations, can exceed 60. IPv6 callers are counted by /64.
+- **Everyone together:** `JEV_DAILY_LIMIT` calls per UTC day, counted in D1 (`jev_usage`). This one is exact. It bounds spend, not fairness: a caller at the per-IP rate can use up 5000 in under 90 minutes, and everyone is offline until midnight UTC.
+- **If the binding or D1 is missing or failing,** no paid call is made.
+
+The route also requires `Content-Type: application/json` (415 otherwise), which stops other websites sending requests from their visitors' browsers, and refuses bodies over 16 KiB (413).
+
+**Behind a proxy** (for example Vercel rewriting `/api/*` to the Worker), the Worker sees the proxy's IP, so visitors share per-IP buckets and busy periods fall back to offline. To count visitors, set `wrangler secret put PROXY_SECRET` (32+ characters) and have the proxy send it as `x-proxy-secret`, replacing any client value, with the visitor's IP first in `X-Forwarded-For`. Without a matching secret the Worker ignores forwarded headers, since anyone can call its URL directly. On Vercel this takes a `request.headers` transform on the route ([rewrites docs](https://vercel.com/docs/rewrites)); this repo doesn't configure it yet.
+
 **Ingestion.** Any source becomes text, the text becomes typed *observations*, and only observations ever change an estate:
 
 ```
@@ -180,7 +194,7 @@ Workers AI has no local emulator. `bun dev` runs everything except extraction. R
 wrangler queues create estates-ingest && wrangler queues create estates-ingest-dlq
 wrangler r2 bucket create estates-sources
 bun run deploy                 # builds, creates the D1 database on first deploy, ships
-bun run db:migrate:remote      # schema + the six fixture estates (0002_seed_fixtures.sql)
+bun run db:migrate:remote      # schema, the six fixture estates and the paid-call counter
 wrangler secret put TYPESAFE_API_KEY
 openssl rand -hex 32           # generate a token and keep it in a password manager
 wrangler secret put ADMIN_TOKEN # paste it; /api/ingest answers 401 until this is set
@@ -188,7 +202,7 @@ wrangler secret put ADMIN_TOKEN # paste it; /api/ingest answers 401 until this i
 
 **Or deploy everything to Vercel (no Cloudflare account):** the same API (`worker/app.ts`) also runs as one Vercel Node.js function. `bun run build:vercel` writes `.vercel/output` (Build Output API v3): the SPA as static files, the API bundled by `vite.vercel.config.ts` into `functions/api.func`, and routing that sends `/api/*` to the function and everything else to `index.html`. `vercel.json` points Vercel at that script, so connecting the repo is all it takes.
 
-On Vercel, estates come from the in-memory fixtures (`ESTATES_SOURCE=fixtures`), saved items live in function memory (so they can reset when an instance recycles), and `/api/ingest` answers 503: D1, R2, Queues and Workers AI are Cloudflare-only. `ADMIN_TOKEN` is not used there. Optional env vars: `TYPESAFE_API_KEY` (online Jev model) and `SIMULATE_LATENCY=true` (lets the HUD's latency/failure controls act on requests; off by default).
+On Vercel, estates come from the in-memory fixtures (`ESTATES_SOURCE=fixtures`), saved items live in function memory (so they can reset when an instance recycles), and `/api/ingest` answers 503: D1, R2, Queues and Workers AI are Cloudflare-only. `ADMIN_TOKEN` is not used there. `/api/intent` always answers with the offline classifier there, even with a `TYPESAFE_API_KEY`: the limits on paid calls need Cloudflare. Optional env var: `SIMULATE_LATENCY=true` (lets the HUD's latency/failure controls act on requests; off by default).
 
 ## Development
 
