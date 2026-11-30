@@ -21,7 +21,11 @@ export type Env = {
   INTENT_LIMIT?: RateLimit;
   /** Most paid Jev calls per UTC day, across everyone. "0" or anything unreadable means none. */
   JEV_DAILY_LIMIT: string;
-  /** Secret, optional: lets a proxy that sends it name the visitor's IP for the per-IP limit. */
+  /** Per-IP rate limit on saved-set writes. Without it, D1 storage refuses them. */
+  SAVE_LIMIT?: RateLimit;
+  /** Days an unused saved set is kept before the daily cron deletes it. "0" keeps everything. */
+  SAVED_RETENTION_DAYS: string;
+  /** Secret, optional: lets a proxy that sends it name the visitor's IP for the per-IP limits. */
   PROXY_SECRET?: string;
 };
 

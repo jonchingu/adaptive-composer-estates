@@ -45,7 +45,8 @@ Restart `bun dev`. The latency readout in the bottom-right corner switches from 
 | `TYPESAFE_API_KEY` | _(empty)_ | Secret (`.dev.vars`, or `wrangler secret put`). Enables the online model. Empty or placeholder values keep you offline. |
 | `JEV_MODEL` | `jev-1.13.0` | Pinned model version. |
 | `USE_MOCK` | `false` | `true` forces the Worker offline even with a key. |
-| `JEV_DAILY_LIMIT` | `5000` | Most paid Jev calls per UTC day, across everyone. `0` means none. |
+| `JEV_DAILY_LIMIT` | `2500` | Most paid Jev calls per UTC day, across everyone. `0` means none. |
+| `SAVED_RETENTION_DAYS` | `90` | The daily cron deletes saved sets unused for this long. `0` keeps everything. |
 | `PROXY_SECRET` | _(empty)_ | Secret, only for a proxy in front of the Worker. See [Limits on paid calls](#limits-on-paid-calls). |
 | `VITE_USE_MOCK` | `false` | In `.env.local`: classify in the browser and skip `/api/intent` entirely. |
 | `ESTATES_SOURCE` | `d1` | `fixtures` serves estates from the in-memory mock instead of D1. |
@@ -130,7 +131,7 @@ A second sample page, built from the "One Say 壹居 Smart Composer" design: one
 
 ```
 src/pages/EstatesPage.tsx           shows a skeleton, fetches the first ranking, hands over to the composer
-worker/routes/estates.ts            GET search · GET :id detail · GET/POST saved
+worker/routes/estates.ts            GET search · GET :id detail · GET/POST saved (limited)
 worker/estates/repo.ts              D1 storage (default) or the in-memory fixtures (ESTATES_SOURCE=fixtures)
 src/lib/estates/server.ts           the fixtures backend and the simulated latency both repos share
 src/lib/estates/rank.ts             pure ranking + finance maths (unit-tested)
@@ -163,13 +164,22 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" -F file=@brochure.pdf http://localh
 
 `/api/intent` is public, so the Worker limits what it can spend (`worker/intent-limit.ts`). Over a limit it answers 200 with the offline classifier and makes no upstream call, so typing keeps working. Cache hits and offline answers don't count.
 
-- **Per client IP:** 60 paid calls per 60 seconds, through Cloudflare's [rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) (`ratelimits` in `wrangler.jsonc`). It counts separately in each Cloudflare location and is eventually consistent: a burst, or a caller spread across locations, can exceed 60. IPv6 callers are counted by /64.
-- **Everyone together:** `JEV_DAILY_LIMIT` calls per UTC day, counted in D1 (`jev_usage`). This one is exact. It bounds spend, not fairness: a caller at the per-IP rate can use up 5000 in under 90 minutes, and everyone is offline until midnight UTC.
+- **Per client IP:** 30 paid calls per 60 seconds, through Cloudflare's [rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) (`ratelimits` in `wrangler.jsonc`). It counts separately in each Cloudflare location and is eventually consistent: a burst, or a caller spread across locations, can exceed 30. IPv6 callers are counted by /64.
+- **Everyone together:** `JEV_DAILY_LIMIT` calls per UTC day, counted in D1 (`jev_usage`). This one is exact. It bounds spend, not fairness: a caller at the per-IP rate can use up 2500 in under 90 minutes, and everyone is offline until midnight UTC.
 - **If the binding or D1 is missing or failing,** no paid call is made.
 
 The route also requires `Content-Type: application/json` (415 otherwise), which stops other websites sending requests from their visitors' browsers, and refuses bodies over 16 KiB (413).
 
-**Behind a proxy** (for example Vercel rewriting `/api/*` to the Worker), the Worker sees the proxy's IP, so visitors share per-IP buckets and busy periods fall back to offline. To count visitors, set `wrangler secret put PROXY_SECRET` (32+ characters) and have the proxy send it as `x-proxy-secret`, replacing any client value, with the visitor's IP first in `X-Forwarded-For`. Without a matching secret the Worker ignores forwarded headers, since anyone can call its URL directly. On Vercel this takes a `request.headers` transform on the route ([rewrites docs](https://vercel.com/docs/rewrites)); this repo doesn't configure it yet.
+#### Saved estates
+
+`/api/estates/saved` is public. It limits abuse but does not authenticate anyone:
+
+- **`x-client-id` must be a UUID** (the browser generates one), for reads and writes. Missing or malformed is 400. Whoever knows an id can read and change that set.
+- **Writes** need `Content-Type: application/json` and a body of at most 1 KiB, and are limited to 20 per 60 seconds per client IP (its own `SAVE_LIMIT` binding, with the same approximate counting as above). Over the limit is 429 and the UI rolls the save back. With D1 storage and no binding, writes answer 503.
+- **Retention:** the daily cron deletes a set that nobody has read or changed for `SAVED_RETENTION_DAYS`. Opening the estates page counts as use (recorded at most once a day), so an active user's saves don't expire.
+- **Not covered:** the limit slows one address. A caller with many addresses can still grow the table with new ids until the purge.
+
+**Behind a proxy** (for example Vercel rewriting `/api/*` to the Worker), the Worker sees the proxy's IP, so visitors share per-IP buckets: busy periods fall back to offline, and saves get 429. To count visitors, set `wrangler secret put PROXY_SECRET` (32+ characters) and have the proxy send it as `x-proxy-secret`, replacing any client value, with the visitor's IP first in `X-Forwarded-For`. Without a matching secret the Worker ignores forwarded headers, since anyone can call its URL directly. On Vercel this takes a `request.headers` transform on the route ([rewrites docs](https://vercel.com/docs/rewrites)); this repo doesn't configure it yet.
 
 **Ingestion.** Any source becomes text, the text becomes typed *observations*, and only observations ever change an estate:
 
@@ -194,7 +204,7 @@ Workers AI has no local emulator. `bun dev` runs everything except extraction. R
 wrangler queues create estates-ingest && wrangler queues create estates-ingest-dlq
 wrangler r2 bucket create estates-sources
 bun run deploy                 # builds, creates the D1 database on first deploy, ships
-bun run db:migrate:remote      # schema, the six fixture estates and the paid-call counter
+bun run db:migrate:remote      # schema and fixtures; run after every upgrade too (saved estates need it)
 wrangler secret put TYPESAFE_API_KEY
 openssl rand -hex 32           # generate a token and keep it in a password manager
 wrangler secret put ADMIN_TOKEN # paste it; /api/ingest answers 401 until this is set
@@ -202,7 +212,7 @@ wrangler secret put ADMIN_TOKEN # paste it; /api/ingest answers 401 until this i
 
 **Or deploy everything to Vercel (no Cloudflare account):** the same API (`worker/app.ts`) also runs as one Vercel Node.js function. `bun run build:vercel` writes `.vercel/output` (Build Output API v3): the SPA as static files, the API bundled by `vite.vercel.config.ts` into `functions/api.func`, and routing that sends `/api/*` to the function and everything else to `index.html`. `vercel.json` points Vercel at that script, so connecting the repo is all it takes.
 
-On Vercel, estates come from the in-memory fixtures (`ESTATES_SOURCE=fixtures`), saved items live in function memory (so they can reset when an instance recycles), and `/api/ingest` answers 503: D1, R2, Queues and Workers AI are Cloudflare-only. `ADMIN_TOKEN` is not used there. `/api/intent` always answers with the offline classifier there, even with a `TYPESAFE_API_KEY`: the limits on paid calls need Cloudflare. Optional env var: `SIMULATE_LATENCY=true` (lets the HUD's latency/failure controls act on requests; off by default).
+On Vercel, estates come from the in-memory fixtures (`ESTATES_SOURCE=fixtures`), saved items live in function memory (so they can reset when an instance recycles) with no write limit, and `/api/ingest` answers 503: D1, R2, Queues and Workers AI are Cloudflare-only. `ADMIN_TOKEN` is not used there. `/api/intent` always answers with the offline classifier there, even with a `TYPESAFE_API_KEY`: the limits on paid calls need Cloudflare. Optional env var: `SIMULATE_LATENCY=true` (lets the HUD's latency/failure controls act on requests; off by default).
 
 ## Development
 

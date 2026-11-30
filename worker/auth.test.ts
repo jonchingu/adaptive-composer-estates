@@ -1,18 +1,8 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { MIN_ADMIN_TOKEN_LENGTH } from "./auth";
 import type { Env } from "./env";
+import "./test-glob";
 
-// import.meta.glob is Vite-only. Give the premade templates an empty map (they render instead), then load the app.
-Bun.plugin({
-  name: "no-vite-glob",
-  setup(build) {
-    build.onLoad({ filter: /worker\/estates\/templates\.ts$/ }, async ({ path }) => {
-      // Transpiled here because older Bun parses a plugin's "ts" contents as JavaScript.
-      const js = new Bun.Transpiler({ loader: "ts" }).transformSync(await Bun.file(path).text());
-      return { contents: js.replace("import.meta.glob(", "((..._) => ({}))("), loader: "js" };
-    });
-  },
-});
 const { app } = await import("./app");
 const { vercelApp } = await import("./vercel");
 
@@ -157,9 +147,13 @@ describe("public routes need no token", () => {
     expect(search.status).toBe(200);
     const { estates } = (await search.json()) as { estates: Record<string, unknown> };
     const [id] = Object.keys(estates);
-    for (const path of [`/api/estates/${id}`, `/api/estates/${id}/plan.svg`, `/api/estates/${id}/map.svg`, "/api/estates/saved"])
+    for (const path of [`/api/estates/${id}`, `/api/estates/${id}/plan.svg`, `/api/estates/${id}/map.svg`])
       expect((await app.request(path, {}, open)).status).toBe(200);
-    expect((await app.request("/api/estates/saved", json({ id, saved: false }), open)).status).toBe(200);
+    // Saved sets need a client id, not a token.
+    const client = { "x-client-id": crypto.randomUUID() };
+    expect((await app.request("/api/estates/saved", { headers: client }, open)).status).toBe(200);
+    const write = json({ id, saved: false });
+    expect((await app.request("/api/estates/saved", { ...write, headers: { ...write.headers, ...client } }, open)).status).toBe(200);
   });
 
   test("intent", async () => {

@@ -18,11 +18,12 @@ function network(ip: string) {
 }
 
 /**
- * Who the per-IP limit counts. Cloudflare sets CF-Connecting-IP itself, so a caller can't choose it. Behind a
- * proxy it is the proxy's address; the visitor's, in X-Forwarded-For, is believed only when the request also
- * carries x-proxy-secret matching PROXY_SECRET, because anyone calling the Worker directly can send any header.
+ * Who a per-IP limit counts (intent calls and saved writes). Cloudflare sets CF-Connecting-IP itself, so a
+ * caller can't choose it. Behind a proxy it is the proxy's address; the visitor's, in X-Forwarded-For, is
+ * believed only when the request also carries x-proxy-secret matching PROXY_SECRET, because anyone calling
+ * the Worker directly can send any header.
  */
-async function clientKey(env: Env, headers: Headers) {
+export async function clientKey(env: Env, headers: Headers) {
   const secret = env.PROXY_SECRET;
   const given = headers.get("x-proxy-secret");
   if (secret && secret.length >= MIN_PROXY_SECRET_LENGTH && given && (await sameToken(given, secret))) {

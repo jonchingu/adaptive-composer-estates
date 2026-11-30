@@ -4,6 +4,7 @@ import { rankEstates } from "@/lib/estates/rank";
 import type { EstateDetail, EstateSummary, SavedResponse, SearchParams, SearchResponse } from "@/lib/estates/types";
 import type { Env } from "../env";
 import { HttpError } from "../http";
+import { DAY_MS } from "./retention";
 
 /**
  * What the estates API needs from storage. Two implementations:
@@ -71,10 +72,22 @@ async function timed<T>(kind: Parameters<typeof simulate>[0], opts: MockOptions,
 }
 
 function d1Repo(db: D1Database): EstatesRepo {
-  const savedIds = async (clientId: string) =>
-    (
-      await db.prepare("SELECT estate_id FROM saved WHERE client_id = ? ORDER BY created_at").bind(clientId).all<{ estate_id: string }>()
-    ).results.map((r) => r.estate_id);
+  /** Marks the set as in use, so the purge leaves it alone. At most one write a day, and a failure doesn't block the read. */
+  const touch = (clientId: string) =>
+    db
+      .prepare("UPDATE saved SET last_seen_at = ?1 WHERE client_id = ?2 AND last_seen_at < ?1 - ?3")
+      .bind(Date.now(), clientId, DAY_MS)
+      .run()
+      .catch((err) => console.warn(`[saved] could not mark a set as used: ${err instanceof Error ? err.message : String(err)}`));
+
+  const savedIds = async (clientId: string) => {
+    await touch(clientId);
+    const { results } = await db
+      .prepare("SELECT estate_id FROM saved WHERE client_id = ? ORDER BY created_at")
+      .bind(clientId)
+      .all<{ estate_id: string }>();
+    return results.map((r) => r.estate_id);
+  };
 
   return {
     async search(params, opts) {
@@ -106,7 +119,9 @@ function d1Repo(db: D1Database): EstatesRepo {
         if (!exists) throw new HttpError(404, `Unknown estate ${id}`);
         await (
           saved
-            ? db.prepare("INSERT OR IGNORE INTO saved (client_id, estate_id, created_at) VALUES (?, ?, ?)").bind(clientId, id, Date.now())
+            ? db
+                .prepare("INSERT OR IGNORE INTO saved (client_id, estate_id, created_at, last_seen_at) VALUES (?1, ?2, ?3, ?3)")
+                .bind(clientId, id, Date.now())
             : db.prepare("DELETE FROM saved WHERE client_id = ? AND estate_id = ?").bind(clientId, id)
         ).run();
         return savedIds(clientId);

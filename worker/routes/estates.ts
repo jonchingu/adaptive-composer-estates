@@ -5,9 +5,12 @@ import type { AppEnv } from "../env";
 import { simulate } from "@/lib/estates/server";
 import { estatesRepo } from "../estates/repo";
 import { templateFor } from "../estates/templates";
-import { clientId, HttpError, latencyFrom } from "../http";
+import { capBody, clientId, HttpError, jsonOnly, latencyFrom } from "../http";
+import { limitSaves } from "../save-limit";
 
 const noStore = { "cache-control": "no-store" };
+/** The body is { id, saved }: well under this. */
+export const MAX_SAVED_BODY = 1024;
 const savedBody = z.object({ id: z.string().min(1).max(16), saved: z.boolean() });
 
 /** Same paths and shapes as the old Next route handlers, so src/lib/estates/client.ts is unchanged. */
@@ -17,10 +20,10 @@ export const estates = new Hono<AppEnv>()
     const params = parseSearchParams(new URL(c.req.url).searchParams);
     return c.json(await estatesRepo(c.env).search(params, latencyFrom(c)), 200, noStore);
   })
-  // GET /api/estates/saved → ids saved by this client
+  // GET /api/estates/saved → ids saved by this client (x-client-id, a UUID)
   .get("/saved", async (c) => c.json(await estatesRepo(c.env).listSaved(clientId(c), latencyFrom(c)), 200, noStore))
   // POST /api/estates/saved { id, saved } → the new saved set. Honours x-mock-fail.
-  .post("/saved", async (c) => {
+  .post("/saved", limitSaves, jsonOnly, capBody(MAX_SAVED_BODY), async (c) => {
     const body = savedBody.parse(await c.req.json());
     return c.json(await estatesRepo(c.env).setSaved(clientId(c), body.id, body.saved, latencyFrom(c)), 200, noStore);
   })

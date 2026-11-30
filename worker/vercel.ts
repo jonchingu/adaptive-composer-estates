@@ -26,6 +26,9 @@ const env = (): Env =>
     // No rate limit binding or D1 here, so /api/intent never makes a paid call: it answers offline.
     INTENT_LIMIT: undefined,
     JEV_DAILY_LIMIT: "0",
+    // Saved sets live in function memory here, so saving works without a limiter and there is nothing to purge.
+    SAVE_LIMIT: undefined,
+    SAVED_RETENTION_DAYS: "0",
   }) as Env;
 
 const unavailable = { error: "Ingestion runs on the Cloudflare deployment only" };
