@@ -12,7 +12,7 @@ import { defineConfig } from "vite";
 const remote = process.env.CF_REMOTE === "1";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), cloudflare({ remoteBindings: remote })],
+  plugins: [react(), tailwindcss(), cloudflare({ remoteBindings: remote, configPath: process.env.CF_CONFIG })],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: { port: 3000, strictPort: true },
   // convert-units reads Node's `global`; Next used to polyfill it.

@@ -31,6 +31,11 @@ const assignBody = z.object({ estate_id: z.string().min(1).max(16) });
  *   POST /api/ingest/observations/:id/apply | /reject | /assign { estate_id }
  */
 export const ingest = new Hono<AppEnv>()
+  // These routes can change estates and have no auth. Keep them off deployments without the ingest bindings.
+  .use(async (c, next) => {
+    if (!c.env.FILES || !c.env.INGEST) throw new HttpError(503, "Ingestion is not set up on this deployment");
+    await next();
+  })
   .post("/", async (c) => {
     const form = await c.req.formData();
     const file = form.get("file");

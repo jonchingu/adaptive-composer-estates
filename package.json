@@ -9,6 +9,7 @@
     "build:vercel": "bun scripts/build-vercel.ts",
     "preview": "vite preview",
     "deploy": "vite build && wrangler deploy",
+    "deploy:d1": "CF_CONFIG=wrangler.d1.jsonc vite build && wrangler deploy",
     "db:seed": "bun scripts/seed.ts",
     "templates": "bun scripts/export-templates.ts",
     "db:migrate": "wrangler d1 migrations apply estates --local",

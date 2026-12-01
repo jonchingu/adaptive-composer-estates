@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // API + D1 only, the backend behind onesay-estates.vercel.app. R2, Queues, Workers AI and the
+  // cron are left out (R2 isn't enabled on the account), so /api/ingest answers 503.
+  // Deploy: bun run deploy:d1
+  "name": "onesay-api",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "estates", "database_id": "028fe69c-6916-44e2-9482-2e936e1a9067", "migrations_dir": "migrations" },
+  ],
+  "vars": {
+    "JEV_MODEL": "jev-1.13.0",
+    "USE_MOCK": "false",
+    "ESTATES_SOURCE": "d1",
+    "SIMULATE_LATENCY": "false",
+    "AUTO_APPLY_CONFIDENCE": "0.85",
+    "EXTRACT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  },
+  "observability": { "enabled": true },
+}
