@@ -58,7 +58,7 @@ async function expectRefused(headers: Record<string, string>, bindings: Env) {
     const res = await app.request(path, { method, headers }, bindings);
     expect(`${method} ${path} ${res.status}`).toBe(`${method} ${path} 401`);
     expect(res.headers.get("www-authenticate")).toBe("Bearer");
-    if (method !== "HEAD") expect(await res.json()).toEqual({ error: "Unauthorized" });
+    if (method !== "HEAD") expect<unknown>(await res.json()).toEqual({ error: "Unauthorized" });
   }
 }
 
@@ -104,7 +104,7 @@ describe("/api/ingest authentication", () => {
     const DB = { prepare: () => ({ all: async () => ({ results: [{ id: "s1" }] }) }) } as unknown as D1Database;
     const res = await app.request("/api/ingest/sources", { headers: bearer(TOKEN) }, env({ DB }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ sources: [{ id: "s1" }] });
+    expect<unknown>(await res.json()).toEqual({ sources: [{ id: "s1" }] });
   });
 
   test("right token writes", async () => {
