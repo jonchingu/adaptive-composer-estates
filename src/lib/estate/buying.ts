@@ -1,6 +1,10 @@
 import type { District, Listing } from "@/lib/estate/catalog";
 
-/** Sale-only fields for the buying detail page. Rent listings never use this. */
+/**
+ * The buying detail page's view of a sale listing. Pure: the API builds it from a listing row,
+ * that listing's hand-written copy (overrides) and its development's transactions, and the
+ * page only renders it. Rent listings never use this.
+ */
 
 export type BuyingChip = {
   label: string;
@@ -14,6 +18,20 @@ export type EstateSale = {
   price: string;
   area: string;
   psf: string;
+};
+
+/** One past sale in a development, as stored (transactions table). */
+export type Transaction = {
+  development: string;
+  /** YYYY-MM-DD */
+  date: string;
+  address: string;
+  priceWan: number;
+  /** Saleable area; null when the source doesn't give it. */
+  sqft: number | null;
+  /** Where the row came from, e.g. "sample" or "land-registry". */
+  source: string;
+  sample: boolean;
 };
 
 export type BuyingView = {
@@ -42,12 +60,8 @@ export type BuyingView = {
   loan: string;
 };
 
-const AREAS: Record<string, string> = {
-  "harbour-plaza": "大角咀",
-  "fanling-village": "粉嶺",
-  "tai-po-centre": "太和",
-  "kowloon-tong": "九龍塘",
-};
+/** Hand-written copy for one listing (listings.buying in D1). Sales and money figures are always computed. */
+export type BuyingOverrides = Partial<Omit<BuyingView, "sales" | "updatedAgo" | "downPayment" | "loan">>;
 
 const NETS: Record<District, string> = {
   九龍: "油尖旺區校網",
@@ -61,10 +75,15 @@ export function salePsf(listing: Listing): number {
   return Math.round((listing.price * 10_000) / listing.sqft);
 }
 
-export function buyingView(listing: Listing): BuyingView {
-  const area = AREAS[listing.id] ?? listing.district;
+export function buyingView(
+  listing: Listing,
+  overrides: BuyingOverrides | null = null,
+  sales: Transaction[] = [],
+  now = Date.now(),
+): BuyingView {
+  const area = listing.area ?? listing.district;
   const { band, no } = splitFloor(listing.floor);
-  const net = listing.id === "harbour-plaza" ? "34校網(九龍城區)" : NETS[listing.district];
+  const net = listing.schoolNet ?? NETS[listing.district];
   const base = {
     area,
     halls: 1,
@@ -78,12 +97,12 @@ export function buyingView(listing: Listing): BuyingView {
     agentPlace: `${listing.district} · 代理盤`,
     listedOn: listing.updated,
     expiresOn: addDays(listing.updated, 30),
-    updatedAgo: daysAgo(listing.updated),
+    updatedAgo: daysAgo(listing.updated, now),
     chips: defaultChips(listing, area),
     intro: defaultIntro(listing, area),
     introMore: "睇樓時請核對間隔、景觀、樓層同是否連租約。叫價未計印花稅、律師費同代理佣金。",
     profile: defaultProfile(listing, area),
-    sales: [] as EstateSale[],
+    sales: [...sales].sort((a, b) => b.date.localeCompare(a.date) || b.address.localeCompare(a.address)).map(formatSale),
   };
 
   const view: BuyingView = {
@@ -95,92 +114,8 @@ export function buyingView(listing: Listing): BuyingView {
     loan: formatWan(listing.price * 0.7),
   };
 
-  if (listing.id !== "harbour-plaza") return view;
-  return { ...view, ...harbour(listing) };
-}
-
-function harbour(listing: Listing): Partial<BuyingView> {
-  return {
-    kicker: "適合自住或投資、想近奧運站的買家",
-    title: "大角咀港灣豪庭 1 房，中層開揚靚裝，叫價 $608 萬",
-    unit: "港灣豪庭 10座（2期）中層 H室 · 福利街8號",
-    code: "8525513",
-    halls: 1,
-    floorBand: "中層",
-    floorNo: "24樓",
-    primaryNet: "34校網(九龍城區)",
-    secondaryNet: "34校網(九龍城區)",
-    agent: "示例代理（旺角舖）",
-    agentPlace: "旺角舖 · 代理盤",
-    listedOn: "2026-10-05",
-    expiresOn: "2026-11-04",
-    updatedAgo: "8 日前",
-    chips: [
-      {
-        label: "完整概要",
-        highlights: ["中層開揚", "實用一房", "生活配套齊全", "自住或投資", "採光充足"],
-        text: "單位以中層開揚同實用一房為核心，叫價 608 萬，呎價約 17,471 元。福利街步行可到奧運站，生活配套齊全，適合自住或投資。實用面積 348 呎，間隔屬一房一廳，採光充足，但空間緊湊，家具要現場睇。代理盤寫開揚靚裝，建議睇樓時核對景觀、裝修同樓層。",
-      },
-      {
-        label: "環境清靜",
-        highlights: ["住宅為主"],
-        text: "港灣豪庭屬大型屋苑，座與座之間有平台花園。中層 24 樓比地面街舖遠，但大角咀街道人流多，寧靜程度要現場聽。屋苑以住宅為主。",
-      },
-      {
-        label: "生活配套齊全",
-        highlights: ["奧運站", "福利街"],
-        text: "福利街有街市、食肆同日常店舖，步行可到奧運站，巴士路線亦多。日常生活配套齊全，適合自住。",
-      },
-      {
-        label: "採光充足",
-        highlights: ["中層", "開揚"],
-        text: "代理描述為中層開揚。24 樓比低層少受對面平台遮擋，實際採光同景觀要睇座向。",
-      },
-      {
-        label: "間隔實用",
-        highlights: ["348 呎", "一房一廳"],
-        text: "實用面積 348 呎，一房一廳。間隔夠自住或收租，但沒有多餘房間，大家俬要量過。",
-      },
-      {
-        label: "私隱度高",
-        highlights: ["中層"],
-        text: "中層單位私隱一般，要睇對向距離同走廊。這不是低密度村屋，私隱不及獨立屋。",
-      },
-    ],
-    intro:
-      "348 呎、1 房，叫價 $608 萬。大角咀港灣豪庭中層單位，賣點在開揚同近奧運站，適合自住，亦可以作投資收租。",
-    introMore: `房間
-- 一房一廳，實用面積 348 呎
-- 代理描述為開揚靚裝，需現場核實
-- 中層 24 樓
-
-附近
-- 福利街一帶有街市、食肆同日常店舖
-- 步行可到奧運站，附近多巴士
-
-交易
-- 此為代理盤，叫價未計印花稅、律師費同佣金
-- 校網、景觀同寵物條款請向代理確認
-- 最後更新於 ${listing.updated}`,
-    profile: [
-      { label: "地區", value: "大角咀福利街8號" },
-      { label: "物業類型", value: "屋苑" },
-      { label: "盤源類型", value: "代理盤" },
-      { label: "交通", value: "近奧運地鐵站，附近多巴士" },
-      { label: "景觀 / 裝修", value: "開揚靚景靚裝，需現場核實" },
-      { label: "樓齡 / 樓層", value: "20" },
-      { label: "寵物政策", value: "可養寵物" },
-      { label: "管理費 / 差餉", value: "包差餉地租､管理費" },
-    ],
-    sales: [
-      { date: "24/09/2026", address: "港灣豪庭 2期C 領凱 11座 16樓 LB室", price: "$1,043.8萬", area: "1005呎/--呎", psf: "$10386/--" },
-      { date: "07/09/2026", address: "港灣豪庭 2期C 領凱 10座 43樓 RD室", price: "$780萬", area: "730呎/--呎", psf: "$10685/--" },
-      { date: "04/09/2026", address: "港灣豪庭 2期C 領凱 9座 30樓 RA室", price: "$780萬", area: "676呎/--呎", psf: "$11538/--" },
-      { date: "21/07/2026", address: "港灣豪庭 2期C 領凱 11座 33樓 RC室", price: "$860萬", area: "727呎/--呎", psf: "$11829/--" },
-      { date: "17/07/2026", address: "港灣豪庭 2期C 領凱 11座 47樓 RC室", price: "$790萬", area: "727呎/--呎", psf: "$10867/--" },
-      { date: "17/07/2026", address: "港灣豪庭 2期C 領凱 10座 10樓 RA室", price: "$725萬", area: "672呎/--呎", psf: "$10789/--" },
-    ],
-  };
+  // Overrides never carry sales or money figures (see BuyingOverrides), so those stay computed.
+  return overrides ? { ...view, ...overrides } : view;
 }
 
 function defaultChips(listing: Listing, area: string): BuyingChip[] {
@@ -263,9 +198,22 @@ function addDays(iso: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function daysAgo(iso: string): string {
+/** A transaction as the page shows it: 24/09/2026 · $1,043.8萬 · 1005呎/--呎 · $10386/--. */
+export function formatSale(t: Transaction): EstateSale {
+  const [y, m, d] = t.date.split("-");
+  const price = t.priceWan.toLocaleString("en-HK", { maximumFractionDigits: 1 });
+  const psf = t.sqft ? String(Math.round((t.priceWan * 10_000) / t.sqft)) : "--";
+  return {
+    date: `${d}/${m}/${y}`,
+    address: t.address,
+    price: `$${price}萬`,
+    area: `${t.sqft ?? "--"}呎/--呎`,
+    psf: `$${psf}/--`,
+  };
+}
+
+function daysAgo(iso: string, now: number): string {
   const then = new Date(`${iso}T00:00:00Z`).getTime();
-  const now = Date.now();
   const days = Math.max(0, Math.round((now - then) / 86_400_000));
   if (days === 0) return "今天";
   return `${days} 日前`;

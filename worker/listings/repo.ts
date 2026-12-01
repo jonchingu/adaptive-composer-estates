@@ -1,0 +1,161 @@
+import { type BuyingOverrides, type BuyingView, buyingView, type Transaction } from "@/lib/estate/buying";
+import type { Deal, District, Kind, Listing } from "@/lib/estate/catalog";
+import { BUYING, LISTINGS, TRANSACTIONS } from "@/lib/estate/fixtures";
+import type { Env } from "../env";
+
+/**
+ * Storage for the One Say page (/estate). Same switch as the composer's estates:
+ *   d1:       the listings and transactions tables (migrations 0005, 0006)
+ *   fixtures: src/lib/estate/fixtures.ts, no database (the Vercel function, tests)
+ */
+
+export type ListingFilter = { deal?: Deal; district?: District };
+
+export type ListingDetail = {
+  listing: Listing;
+  /** The buying page, for sale listings. Null for rent. */
+  buying: BuyingView | null;
+};
+
+export type ListingsRepo = {
+  list(filter: ListingFilter): Promise<Listing[]>;
+  detail(id: string): Promise<ListingDetail | null>;
+};
+
+export function listingsRepo(env: Env): ListingsRepo {
+  return env.ESTATES_SOURCE === "fixtures" ? fixturesRepo() : d1Repo(env.DB);
+}
+
+/** Newest first, then the biggest discount: the order the page shows. */
+const byUpdated = (a: Listing, b: Listing) => b.updated.localeCompare(a.updated) || b.belowMarket - a.belowMarket;
+
+const matches = (l: Listing, f: ListingFilter) => (!f.deal || l.deal === f.deal) && (!f.district || l.district === f.district);
+
+function detailOf(listing: Listing, overrides: BuyingOverrides | null, sales: Transaction[]): ListingDetail {
+  return { listing, buying: listing.deal === "sale" ? buyingView(listing, overrides, sales) : null };
+}
+
+function fixturesRepo(): ListingsRepo {
+  return {
+    async list(filter) {
+      return LISTINGS.filter((l) => matches(l, filter)).sort(byUpdated);
+    },
+    async detail(id) {
+      const listing = LISTINGS.find((l) => l.id === id);
+      if (!listing) return null;
+      return detailOf(
+        listing,
+        BUYING[id] ?? null,
+        TRANSACTIONS.filter((t) => t.development === listing.name),
+      );
+    },
+  };
+}
+
+type ListingRow = {
+  id: string;
+  deal: Deal;
+  name: string;
+  district: District;
+  area: string | null;
+  kind: Kind;
+  price: number;
+  sqft: number;
+  beds: number;
+  baths: number;
+  tags: string;
+  below_market: number;
+  floor: string;
+  address: string;
+  summary: string;
+  school_net: string | null;
+  buying: string | null;
+  hue: number;
+  sample: number;
+  updated: string;
+};
+
+type TransactionRow = {
+  development: string;
+  date: string;
+  address: string;
+  price_wan: number;
+  sqft: number | null;
+  source: string;
+  sample: number;
+};
+
+function toListing(r: ListingRow): Listing {
+  return {
+    id: r.id,
+    deal: r.deal,
+    name: r.name,
+    district: r.district,
+    kind: r.kind,
+    price: r.price,
+    sqft: r.sqft,
+    beds: r.beds,
+    baths: r.baths,
+    tags: JSON.parse(r.tags),
+    belowMarket: r.below_market,
+    floor: r.floor,
+    address: r.address,
+    summary: r.summary,
+    updated: r.updated,
+    hue: r.hue,
+    area: r.area,
+    schoolNet: r.school_net,
+    sample: r.sample === 1,
+  };
+}
+
+function toTransaction(r: TransactionRow): Transaction {
+  return {
+    development: r.development,
+    date: r.date,
+    address: r.address,
+    priceWan: r.price_wan,
+    sqft: r.sqft,
+    source: r.source,
+    sample: r.sample === 1,
+  };
+}
+
+/** Columns the browse list needs: everything but the buying-page copy. */
+const LIST_COLS =
+  "id, deal, name, district, area, kind, price, sqft, beds, baths, tags, below_market, floor, address, summary, school_net, NULL AS buying, hue, sample, updated";
+
+function d1Repo(db: D1Database): ListingsRepo {
+  return {
+    async list(filter) {
+      const where: string[] = [];
+      const args: string[] = [];
+      if (filter.deal) {
+        where.push("deal = ?");
+        args.push(filter.deal);
+      }
+      if (filter.district) {
+        where.push("district = ?");
+        args.push(filter.district);
+      }
+      const sql = `SELECT ${LIST_COLS} FROM listings${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY updated DESC, below_market DESC`;
+      const { results } = await db
+        .prepare(sql)
+        .bind(...args)
+        .all<ListingRow>();
+      return results.map(toListing);
+    },
+
+    async detail(id) {
+      const row = await db.prepare("SELECT * FROM listings WHERE id = ?").bind(id).first<ListingRow>();
+      if (!row) return null;
+      const listing = toListing(row);
+      if (listing.deal !== "sale") return detailOf(listing, null, []);
+      const { results } = await db
+        .prepare("SELECT * FROM transactions WHERE development = ? ORDER BY date DESC, address DESC LIMIT 20")
+        .bind(listing.name)
+        .all<TransactionRow>();
+      return detailOf(listing, row.buying ? (JSON.parse(row.buying) as BuyingOverrides) : null, results.map(toTransaction));
+    },
+  };
+}
