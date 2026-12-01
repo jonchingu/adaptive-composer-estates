@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, ChevronDown, Eye, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { BuyDetail } from "@/pages/estate/BuyDetail";
+import { useListingDetail, useListings } from "@/lib/estate/api";
 import {
   applyFilters,
   DISTRICTS,
@@ -8,7 +9,6 @@ import {
   filtersFromQuery,
   hasActiveFilters,
   KINDS,
-  LISTINGS,
   priceLabel,
   TAGS,
   unitPrice,
@@ -70,7 +70,10 @@ export function EstatePage() {
   const [saleId, setSaleId] = useState<string | null>(saleIdFromLocation);
   const [menu, setMenu] = useState<Menu>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const saleListing = saleId ? (LISTINGS.find((listing) => listing.id === saleId && listing.deal === "sale") ?? null) : null;
+  const list = useListings();
+  const all = useMemo(() => (list.status === "ok" ? list.data.listings : []), [list]);
+  const sale = useListingDetail(saleId);
+  const saleListing = sale?.status === "ok" && sale.data.buying ? sale.data.listing : null;
 
   useEffect(() => {
     document.title = saleListing ? `${saleListing.name} · One Say` : "One Say 壹居";
@@ -90,7 +93,7 @@ export function EstatePage() {
     return () => window.removeEventListener("mousedown", close);
   }, []);
 
-  const results = useMemo(() => applyFilters(LISTINGS, filters, searching ? query : ""), [filters, query, searching]);
+  const results = useMemo(() => applyFilters(all, filters, searching ? query : ""), [all, filters, query, searching]);
   const showCount = filters.deal !== "all" || hasActiveFilters(filters) || searching;
   const priceKey = filters.deal === "rent" ? "rent" : "sale";
 
@@ -129,8 +132,19 @@ export function EstatePage() {
     return (
       <div className="min-h-full bg-white text-[#1f1f1f]">
         <EstateTopBar onHome={closeSale} />
-        {saleListing ? (
-          <BuyDetail listing={saleListing} onBack={closeSale} />
+        {sale?.status === "ok" && saleListing && sale.data.buying ? (
+          <BuyDetail listing={saleListing} view={sale.data.buying} onBack={closeSale} />
+        ) : sale?.status === "loading" ? (
+          <p className="mx-auto max-w-3xl px-6 py-16 text-[16px] text-[#70757a]" role="status">
+            載入中…
+          </p>
+        ) : sale?.status === "error" && !sale.notFound ? (
+          <div className="mx-auto max-w-3xl px-6 py-16">
+            <p className="text-[16px]">暫時載入唔到這個買盤。</p>
+            <button type="button" onClick={sale.retry} className="mt-4 text-[14px] text-[#48020c] underline">
+              再試一次
+            </button>
+          </div>
         ) : (
           <div className="mx-auto max-w-3xl px-6 py-16">
             <p className="text-[16px]">找不到這個買盤。</p>
@@ -157,16 +171,17 @@ export function EstatePage() {
           }}
         />
       ) : (
-        <Hero
-          value={draft}
-          onChange={setDraft}
-          onSubmit={submitSearch}
-        />
+        <Hero value={draft} onChange={setDraft} onSubmit={submitSearch} />
       )}
 
-      <p role="note" className="mx-auto my-3 w-[calc(100%-2rem)] max-w-[1215px] rounded-[12px] border border-[#e0b252] bg-[#fff7e3] px-3 py-2 text-[14px] leading-6 text-[#6b4700]">
-        <strong className="font-semibold">示例資料</strong>：以下樓盤並非真實放盤，價格同資料只供展示。
-      </p>
+      {list.status === "ok" && list.data.sample && (
+        <p
+          role="note"
+          className="mx-auto my-3 w-[calc(100%-2rem)] max-w-[1215px] rounded-[12px] border border-[#e0b252] bg-[#fff7e3] px-3 py-2 text-[14px] leading-6 text-[#6b4700]"
+        >
+          <strong className="font-semibold">示例資料</strong>：以下樓盤並非真實放盤，價格同資料只供展示。
+        </p>
+      )}
 
       <main className={cn("mx-auto w-full max-w-[1247px] px-4 pb-24", searching && "grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]")}>
         <section>
@@ -201,7 +216,12 @@ export function EstatePage() {
                   <SlidersHorizontal className="size-3.5" />
                   所有篩選條件
                 </button>
-                <FilterChip label={filters.district ?? "區域"} active={!!filters.district} open={menu === "district"} onClick={() => setMenu(menu === "district" ? null : "district")} />
+                <FilterChip
+                  label={filters.district ?? "區域"}
+                  active={!!filters.district}
+                  open={menu === "district"}
+                  onClick={() => setMenu(menu === "district" ? null : "district")}
+                />
                 <FilterChip
                   label={filters.kinds.length ? `類別(${filters.kinds.length})` : "類別"}
                   active={filters.kinds.length > 0}
@@ -214,14 +234,24 @@ export function EstatePage() {
                   open={menu === "price"}
                   onClick={() => setMenu(menu === "price" ? null : "price")}
                 />
-                <FilterChip label="面積" active={filters.area !== "any"} open={menu === "area"} onClick={() => setMenu(menu === "area" ? null : "area")} />
                 <FilterChip
-                  label={filters.beds === 0 ? "房間數量" : BED_OPTIONS.find((option) => option.id === filters.beds)?.label ?? "房間數量"}
+                  label="面積"
+                  active={filters.area !== "any"}
+                  open={menu === "area"}
+                  onClick={() => setMenu(menu === "area" ? null : "area")}
+                />
+                <FilterChip
+                  label={filters.beds === 0 ? "房間數量" : (BED_OPTIONS.find((option) => option.id === filters.beds)?.label ?? "房間數量")}
                   active={filters.beds !== 0}
                   open={menu === "beds"}
                   onClick={() => setMenu(menu === "beds" ? null : "beds")}
                 />
-                <FilterChip label={filters.tag ?? "標籤"} active={!!filters.tag} open={menu === "tag"} onClick={() => setMenu(menu === "tag" ? null : "tag")} />
+                <FilterChip
+                  label={filters.tag ?? "標籤"}
+                  active={!!filters.tag}
+                  open={menu === "tag"}
+                  onClick={() => setMenu(menu === "tag" ? null : "tag")}
+                />
                 <button
                   type="button"
                   className="ml-auto inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] text-[#5c5954] hover:bg-white"
@@ -306,13 +336,25 @@ export function EstatePage() {
             </>
           )}
 
-          {showCount && (
-            <p className="pb-3 text-[15px] text-[#3d3a36]">
-              {results.length} 個結果 · 已按最近更新及低於市價排序
-            </p>
+          {showCount && list.status === "ok" && (
+            <p className="pb-3 text-[15px] text-[#3d3a36]">{results.length} 個結果 · 已按最近更新及低於市價排序</p>
           )}
 
-          {results.length === 0 ? (
+          {list.status === "loading" ? (
+            <p
+              role="status"
+              className="rounded-2xl border border-dashed border-[#ddd9d2] bg-white px-6 py-16 text-center text-[15px] text-[#6d6962]"
+            >
+              載入樓盤中…
+            </p>
+          ) : list.status === "error" ? (
+            <div className="rounded-2xl border border-dashed border-[#ddd9d2] bg-white px-6 py-16 text-center text-[15px] text-[#6d6962]">
+              <p>暫時載入唔到樓盤。</p>
+              <button type="button" onClick={list.retry} className="mt-3 text-[14px] text-[#48020c] underline">
+                再試一次
+              </button>
+            </div>
+          ) : results.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-[#ddd9d2] bg-white px-6 py-16 text-center text-[15px] text-[#6d6962]">
               沒有符合的樓盤。清除選項或改一個篩選，結果會即時更新。
             </p>
@@ -320,10 +362,7 @@ export function EstatePage() {
             <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {results.map((listing) => (
                 <li key={listing.id}>
-                  <ListingCard
-                    listing={listing}
-                    onOpen={() => (listing.deal === "sale" ? openSale(listing.id) : setSelected(listing))}
-                  />
+                  <ListingCard listing={listing} onOpen={() => (listing.deal === "sale" ? openSale(listing.id) : setSelected(listing))} />
                 </li>
               ))}
             </ul>
@@ -376,7 +415,12 @@ function SearchBar({ query, onClose }: { query: string; onClose: () => void }) {
   return (
     <div className="flex items-center justify-end gap-3 border-b border-[#eceae6] bg-white px-6 py-3">
       <p className="mr-auto max-w-[50%] truncate text-[15px] text-[#3d3a36]">{query}</p>
-      <button type="button" aria-label="關閉搜尋" onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]">
+      <button
+        type="button"
+        aria-label="關閉搜尋"
+        onClick={onClose}
+        className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]"
+      >
         <X className="size-4" />
       </button>
     </div>
@@ -386,10 +430,19 @@ function SearchBar({ query, onClose }: { query: string; onClose: () => void }) {
 function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void }) {
   const price = priceLabel(listing);
   return (
-    <button type="button" onClick={onOpen} className="block w-full overflow-hidden rounded-2xl bg-white text-left shadow-[0_8px_24px_rgba(40,30,20,0.06)]">
-      <span className="relative block h-40" style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}>
+    <button
+      type="button"
+      onClick={onOpen}
+      className="block w-full overflow-hidden rounded-2xl bg-white text-left shadow-[0_8px_24px_rgba(40,30,20,0.06)]"
+    >
+      <span
+        className="relative block h-40"
+        style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
+      >
         <span className="absolute top-3 left-3 rounded-full bg-black/45 px-2 py-0.5 text-[12px] text-white">{listing.tags[0]}</span>
-        <span className="absolute right-3 bottom-3 rounded-full bg-[#1f7a4d] px-2 py-1 text-[12px] text-white">低於同區均價 {listing.belowMarket}%</span>
+        <span className="absolute right-3 bottom-3 rounded-full bg-[#1f7a4d] px-2 py-1 text-[12px] text-white">
+          低於同區均價 {listing.belowMarket}%
+        </span>
       </span>
       <span className="block px-3 py-3">
         <span className="flex items-start justify-between gap-3">
@@ -435,19 +488,28 @@ function Detail({ listing, onClose }: { listing: Listing; onClose: () => void })
   const sale = listing.deal === "sale";
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={onClose}>
-      <article
-        className="h-full w-full max-w-[560px] overflow-y-auto bg-white p-6 shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <article className="h-full w-full max-w-[560px] overflow-y-auto bg-white p-6 shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-4">
-          <p className="text-[13px] text-[#6d6962]">{sale ? "買樓" : "租屋"} / {listing.district} / {listing.kind}</p>
-          <button type="button" aria-label="關閉" onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]">
+          <p className="text-[13px] text-[#6d6962]">
+            {sale ? "買樓" : "租屋"} / {listing.district} / {listing.kind}
+          </p>
+          <button
+            type="button"
+            aria-label="關閉"
+            onClick={onClose}
+            className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]"
+          >
             <X className="size-4" />
           </button>
         </div>
-        <div className="mt-4 h-48 rounded-2xl" style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }} />
+        <div
+          className="mt-4 h-48 rounded-2xl"
+          style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
+        />
         <h2 className="mt-5 text-[28px] leading-9 font-semibold">{listing.name}</h2>
-        <p className="mt-1 text-[14px] text-[#6d6962]">{listing.address} · 最後更新於 {listing.updated}</p>
+        <p className="mt-1 text-[14px] text-[#6d6962]">
+          {listing.address} · 最後更新於 {listing.updated}
+        </p>
         <p className="mt-3 text-[24px] font-semibold">
           <span className="mr-1 text-[14px] font-normal text-[#6d6962]">{price.mark}</span>
           {price.amount}
@@ -466,7 +528,9 @@ function Detail({ listing, onClose }: { listing: Listing; onClose: () => void })
           <Fact k="間隔" v={`${listing.beds} 房 ${listing.baths} 浴室`} />
           <Fact k="樓層" v={listing.floor} />
         </dl>
-        <p className="mt-4 text-[13px] text-[#6d6962]">{unitPrice(listing)} · {sale ? "自住 / 投資" : "月租已包差餉"}</p>
+        <p className="mt-4 text-[13px] text-[#6d6962]">
+          {unitPrice(listing)} · {sale ? "自住 / 投資" : "月租已包差餉"}
+        </p>
       </article>
     </div>
   );

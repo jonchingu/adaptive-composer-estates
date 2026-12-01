@@ -4,7 +4,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores([".next/**", "dist/**", ".wrangler/**", "worker-configuration.d.ts"]),
+  globalIgnores([".next/**", "dist/**", ".wrangler/**", ".vercel/**", ".claude/**", "geo/**", "worker-configuration.d.ts"]),
   tseslint.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}"],

@@ -150,6 +150,7 @@ Everything runs on Cloudflare: the SPA is served as Workers static assets, and `
 ```
 /api/intent     POST   Jev or the offline classifier (the keystroke path: fast, never fails loudly)
 /api/estates    GET    ranked search · /:id detail · /saved list and toggle      → D1
+/api/listings   GET    One Say listings (?deal, ?district) · /:id with the buying page  → D1
 /api/ingest     POST   upload a file, or /sql to register a query (token)        → R2 + Queue
 /api/stars      GET    GitHub star count, edge-cached for an hour
 ```

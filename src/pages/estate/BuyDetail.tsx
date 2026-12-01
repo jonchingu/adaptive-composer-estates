@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Building2, ChevronLeft, Globe, Image, MapPin, Phone } from "lucide-react";
-import { buyingView, salePsf } from "@/lib/estate/buying";
+import { type BuyingView, salePsf } from "@/lib/estate/buying";
 import type { Listing } from "@/lib/estate/catalog";
 import { cn } from "@/lib/utils";
 
@@ -10,8 +10,8 @@ const CHECKS = [
   { title: "交易", items: ["查冊確認業權", "是否連租約或交吉", "臨約條款", "成交期與按揭批核時間"] },
 ];
 
-export function BuyDetail({ listing, onBack }: { listing: Listing; onBack: () => void }) {
-  const view = buyingView(listing);
+/** The buying page. The API builds `view` (worker/listings/repo.ts); this only renders it. */
+export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: BuyingView; onBack: () => void }) {
   const [hero, setHero] = useState(0);
   const [chip, setChip] = useState(0);
   const [more, setMore] = useState(false);
@@ -43,9 +43,11 @@ export function BuyDetail({ listing, onBack }: { listing: Listing; onBack: () =>
         返回樓盤
       </button>
 
-      <p role="note" className="mt-4 rounded-[12px] border border-[#e0b252] bg-[#fff7e3] px-3 py-2 text-[14px] leading-6 text-[#6b4700]">
-        <strong className="font-semibold">示例資料</strong>：此頁並非真實放盤，價格、成交紀錄同代理資料只供展示。
-      </p>
+      {listing.sample && (
+        <p role="note" className="mt-4 rounded-[12px] border border-[#e0b252] bg-[#fff7e3] px-3 py-2 text-[14px] leading-6 text-[#6b4700]">
+          <strong className="font-semibold">示例資料</strong>：此頁並非真實放盤，價格、成交紀錄同代理資料只供展示。
+        </p>
+      )}
 
       <nav aria-label="麵包屑" className="mt-4 flex items-center gap-2 text-[#48020c]">
         <Building2 className="size-6 shrink-0" />
@@ -133,7 +135,11 @@ export function BuyDetail({ listing, onBack }: { listing: Listing; onBack: () =>
               <p>{view.intro}</p>
               {more && <p className="mt-4">{view.introMore}</p>}
             </div>
-            <button type="button" onClick={() => setMore((open) => !open)} className="mt-3 rounded-[12px] bg-[#faf9f6] px-3 py-2 text-[16px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setMore((open) => !open)}
+              className="mt-3 rounded-[12px] bg-[#faf9f6] px-3 py-2 text-[16px] font-semibold"
+            >
               {more ? "收合" : "顯示更多"}
             </button>
           </section>
@@ -181,7 +187,10 @@ export function BuyDetail({ listing, onBack }: { listing: Listing; onBack: () =>
                   role="tab"
                   aria-selected={dealTab === "sale"}
                   onClick={() => setDealTab("sale")}
-                  className={cn("rounded-[8px] px-3 py-1.5 text-[14px]", dealTab === "sale" ? "bg-white font-medium text-[#0f172a]" : "text-[#334155]")}
+                  className={cn(
+                    "rounded-[8px] px-3 py-1.5 text-[14px]",
+                    dealTab === "sale" ? "bg-white font-medium text-[#0f172a]" : "text-[#334155]",
+                  )}
                 >
                   買賣成交
                 </button>
@@ -190,7 +199,10 @@ export function BuyDetail({ listing, onBack }: { listing: Listing; onBack: () =>
                   role="tab"
                   aria-selected={dealTab === "rent"}
                   onClick={() => setDealTab("rent")}
-                  className={cn("rounded-[8px] px-3 py-1.5 text-[14px]", dealTab === "rent" ? "bg-white font-medium text-[#0f172a]" : "text-[#334155]")}
+                  className={cn(
+                    "rounded-[8px] px-3 py-1.5 text-[14px]",
+                    dealTab === "rent" ? "bg-white font-medium text-[#0f172a]" : "text-[#334155]",
+                  )}
                 >
                   租賃成交
                 </button>
@@ -213,7 +225,10 @@ export function BuyDetail({ listing, onBack }: { listing: Listing; onBack: () =>
                     </thead>
                     <tbody>
                       {view.sales.map((sale, index) => (
-                        <tr key={`${sale.date}-${sale.address}`} className={cn("h-[45px] text-[#333]", index % 2 === 1 && "bg-[rgba(72,2,12,0.1)]")}>
+                        <tr
+                          key={`${sale.date}-${sale.address}`}
+                          className={cn("h-[45px] text-[#333]", index % 2 === 1 && "bg-[rgba(72,2,12,0.1)]")}
+                        >
                           <td className="px-2.5">{sale.date}</td>
                           <td className="px-2.5">{sale.address}</td>
                           <td className="px-2.5">{sale.price}</td>
@@ -286,8 +301,9 @@ export function BuyDetail({ listing, onBack }: { listing: Listing; onBack: () =>
         </aside>
       </div>
 
-      <footer className="mt-16 border-t border-[#e8eaed] py-10 text-center text-[16px] text-[#70757a]">Copyright © 2026 OneSay Ltd. 版權所有。</footer>
-
+      <footer className="mt-16 border-t border-[#e8eaed] py-10 text-center text-[16px] text-[#70757a]">
+        Copyright © 2026 OneSay Ltd. 版權所有。
+      </footer>
     </article>
   );
 }
@@ -313,7 +329,12 @@ function Gallery({ listing, hero, onPick }: { listing: Listing; hero: number; on
 
 function PhotoButton({ listing, index, className, onClick }: { listing: Listing; index: number; className: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={cn("w-full overflow-hidden rounded-[20px]", className)} aria-label={`查看圖位 ${index + 1}`}>
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn("w-full overflow-hidden rounded-[20px]", className)}
+      aria-label={`查看圖位 ${index + 1}`}
+    >
       <span className="block size-full" style={{ background: swatch(listing.hue, index * 28) }} />
     </button>
   );
