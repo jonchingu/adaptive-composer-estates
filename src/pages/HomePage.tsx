@@ -1,5 +1,4 @@
 import { Shapeshift } from "@/components/shapeshift/Shapeshift";
-import { SiteChrome } from "@/components/shapeshift/SiteChrome";
 
 export function HomePage() {
   return (
@@ -11,7 +10,6 @@ export function HomePage() {
         <div className="absolute bottom-[18%] left-[12%] h-40 w-64 rounded-[40%] bg-[radial-gradient(circle,rgb(90_160_170/0.35),transparent_70%)] blur-xl" />
       </div>
       <Shapeshift />
-      <SiteChrome />
     </>
   );
 }

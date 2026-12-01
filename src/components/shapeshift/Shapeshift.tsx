@@ -289,7 +289,7 @@ export function Shapeshift() {
   return (
     <MotionConfig reducedMotion="user">
       <main id="main" className="relative z-10 mx-auto w-full max-w-[560px] px-4 pt-[12vh] pb-24 sm:px-0 sm:pt-[18vh]">
-        <h1 className="sr-only">Shapeshift · 租樓搜尋</h1>
+        <h1 className="sr-only">租樓搜尋</h1>
         <p className="mb-5 text-center text-[15px] font-medium tracking-wide text-white/95 drop-shadow-sm sm:text-[16px]">
           尋找理想居所 · Find your place
         </p>
