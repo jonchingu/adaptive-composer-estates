@@ -1,5 +1,6 @@
 import { app } from "./app";
 import type { Env, IngestMessage } from "./env";
+import { purgeSaved } from "./estates/retention";
 import { handleIngestBatch, requeueSqlSources } from "./ingest/consumer";
 
 /**
@@ -8,10 +9,14 @@ import { handleIngestBatch, requeueSqlSources } from "./ingest/consumer";
  *
  *   fetch      the API in worker/app.ts
  *   queue      estates-ingest: extract → chunk → structure → apply
- *   scheduled  re-sync SQL sources daily
+ *   scheduled  daily: re-sync SQL sources, purge abandoned saved sets
  */
 export default {
   fetch: app.fetch,
   queue: (batch, env) => handleIngestBatch(batch, env),
-  scheduled: (_controller, env, ctx) => ctx.waitUntil(requeueSqlSources(env)),
+  scheduled: (_controller, env, ctx) => {
+    // Separately, so one failing doesn't stop the other.
+    ctx.waitUntil(requeueSqlSources(env));
+    ctx.waitUntil(purgeSaved(env));
+  },
 } satisfies ExportedHandler<Env, IngestMessage>;

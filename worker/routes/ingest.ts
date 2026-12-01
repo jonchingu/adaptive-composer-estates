@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { requireAdmin } from "../auth";
 import type { AppEnv } from "../env";
 import { HttpError } from "../http";
 import { kindOf } from "../ingest/chunk";
@@ -21,6 +22,7 @@ const assignBody = z.object({ estate_id: z.string().min(1).max(16) });
 
 /**
  * Ingestion and review. Uploads return 202 right away; extraction runs in the queue consumer.
+ * Every route here needs `Authorization: Bearer <ADMIN_TOKEN>` (worker/auth.ts).
  *
  *   POST /api/ingest                  multipart "file" (pdf, csv/xlsx, png/jpg, txt/md/html…)
  *   POST /api/ingest/sql              { name, query }  needs the EXTERNAL_DB Hyperdrive binding
@@ -31,7 +33,9 @@ const assignBody = z.object({ estate_id: z.string().min(1).max(16) });
  *   POST /api/ingest/observations/:id/apply | /reject | /assign { estate_id }
  */
 export const ingest = new Hono<AppEnv>()
-  // These routes can change estates and have no auth. Keep them off deployments without the ingest bindings.
+  // Must stay first: Hono only applies these to the routes registered after them.
+  .use(requireAdmin)
+  // Deployments without the ingest bindings (wrangler.d1.jsonc) can't serve these routes.
   .use(async (c, next) => {
     if (!c.env.FILES || !c.env.INGEST) throw new HttpError(503, "Ingestion is not set up on this deployment");
     await next();

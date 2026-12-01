@@ -4,12 +4,20 @@ import { mockClassify } from "@/lib/jev/mock";
 import { type IntentResult, intentRequestSchema, noneResult } from "@/lib/jev/types";
 import { LRU, normalizeKey } from "@/lib/lru";
 import type { AppEnv } from "../env";
+import { capBody, jsonOnly } from "../http";
+import { allowPaidCall } from "../intent-limit";
 
 // Per-isolate cache. Isolates are reused across requests, so hot phrases stay warm.
 const cache = new LRU<string, IntentResult>(500);
 
-/** POST /api/intent { text } → IntentResult. The keystroke path: fast, and never fails loudly. */
-export const intent = new Hono<AppEnv>().post("/", async (c) => {
+/** Room for 2000 characters even if JSON escapes every one (6 bytes each). */
+export const MAX_INTENT_BODY = 16 * 1024;
+
+/**
+ * POST /api/intent { text } → IntentResult. The keystroke path: fast, and never fails loudly.
+ * Paid Jev calls are limited (worker/intent-limit.ts); over a limit, the offline classifier answers.
+ */
+export const intent = new Hono<AppEnv>().post("/", jsonOnly, capBody(MAX_INTENT_BODY), async (c) => {
   const body = intentRequestSchema.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: "Expected { text: string }" }, 400);
 
@@ -25,6 +33,9 @@ export const intent = new Hono<AppEnv>().post("/", async (c) => {
     warnMockOnce(reason);
     return c.json(mockClassify(text));
   }
+
+  // Checked last: cache hits and offline answers cost nothing and don't count.
+  if (!(await allowPaidCall(c.env, c.req.raw.headers))) return c.json(mockClassify(text));
 
   const signal = c.req.raw.signal;
   try {

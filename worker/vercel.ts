@@ -21,6 +21,14 @@ const env = (): Env =>
     AUTO_APPLY_CONFIDENCE: "0.85",
     EXTRACT_MODEL: "",
     TYPESAFE_API_KEY: process.env.TYPESAFE_API_KEY || undefined,
+    // Never set here: /api/ingest answers 503 below, before any auth, and this host has nothing else to guard.
+    ADMIN_TOKEN: undefined,
+    // No rate limit binding or D1 here, so /api/intent never makes a paid call: it answers offline.
+    INTENT_LIMIT: undefined,
+    JEV_DAILY_LIMIT: "0",
+    // Saved sets live in function memory here, so saving works without a limiter and there is nothing to purge.
+    SAVE_LIMIT: undefined,
+    SAVED_RETENTION_DAYS: "0",
   }) as Env;
 
 const unavailable = { error: "Ingestion runs on the Cloudflare deployment only" };
