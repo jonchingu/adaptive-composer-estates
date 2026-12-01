@@ -1,4 +1,6 @@
 import type { Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import { MockAbortError, MockFailureError, type MockOptions, mockOptionsFrom } from "@/lib/estates/server";
 import type { AppEnv } from "./env";
@@ -28,4 +30,20 @@ export function latencyFrom(c: Context<AppEnv>): MockOptions {
   return mockOptionsFrom(c.req.raw);
 }
 
-export const clientId = (c: Context<AppEnv>) => c.req.header("x-client-id")?.slice(0, 64) || "anon";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The browser's random id (src/lib/estates/client.ts). It names a saved set, so anything but a UUID is refused. */
+export function clientId(c: Context<AppEnv>) {
+  const id = c.req.header("x-client-id");
+  if (!id || !UUID.test(id)) throw new HttpError(400, "Missing or malformed x-client-id");
+  return id;
+}
+
+/** A cross-origin page can't send this type without a CORS preflight, and the API grants none. */
+export const jsonOnly = createMiddleware<AppEnv>(async (c, next) => {
+  const type = c.req.header("content-type")?.split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") return c.json({ error: "Content-Type must be application/json" }, 415);
+  await next();
+});
+
+export const capBody = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => c.json({ error: "Body too large" }, 413) });

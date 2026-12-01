@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { requireAdmin } from "../auth";
 import type { AppEnv } from "../env";
 import { HttpError } from "../http";
 import { kindOf } from "../ingest/chunk";
@@ -21,6 +22,7 @@ const assignBody = z.object({ estate_id: z.string().min(1).max(16) });
 
 /**
  * Ingestion and review. Uploads return 202 right away; extraction runs in the queue consumer.
+ * Every route here needs `Authorization: Bearer <ADMIN_TOKEN>` (worker/auth.ts).
  *
  *   POST /api/ingest                  multipart "file" (pdf, csv/xlsx, png/jpg, txt/md/html…)
  *   POST /api/ingest/sql              { name, query }  needs the EXTERNAL_DB Hyperdrive binding
@@ -31,6 +33,8 @@ const assignBody = z.object({ estate_id: z.string().min(1).max(16) });
  *   POST /api/ingest/observations/:id/apply | /reject | /assign { estate_id }
  */
 export const ingest = new Hono<AppEnv>()
+  // Must stay first: Hono only applies it to the routes registered after it.
+  .use(requireAdmin)
   .post("/", async (c) => {
     const form = await c.req.formData();
     const file = form.get("file");
