@@ -212,6 +212,8 @@ wrangler secret put ADMIN_TOKEN # paste it; /api/ingest answers 401 until this i
 
 **Or deploy everything to Vercel (no Cloudflare account):** the same API (`worker/app.ts`) also runs as one Vercel Node.js function. `bun run build:vercel` writes `.vercel/output` (Build Output API v3): the SPA as static files, the API bundled by `vite.vercel.config.ts` into `functions/api.func`, and routing that sends `/api/*` to the function and everything else to `index.html`. `vercel.json` points Vercel at that script, so connecting the repo is all it takes.
 
+By default the Vercel build sends `/api/*` to the Cloudflare Worker deployed with `bun run deploy:d1` (`wrangler.d1.jsonc`: API and D1 only). Visitors then share one per-IP limit unless `PROXY_SECRET` is set on both sides. Set `API_ORIGIN=""` when building to serve the API from the Vercel function instead, as described next.
+
 On Vercel, estates come from the in-memory fixtures (`ESTATES_SOURCE=fixtures`), saved items live in function memory (so they can reset when an instance recycles) with no write limit, and `/api/ingest` answers 503: D1, R2, Queues and Workers AI are Cloudflare-only. `ADMIN_TOKEN` is not used there. `/api/intent` always answers with the offline classifier there, even with a `TYPESAFE_API_KEY`: the limits on paid calls need Cloudflare. Optional env var: `SIMULATE_LATENCY=true` (lets the HUD's latency/failure controls act on requests; off by default).
 
 ## Development

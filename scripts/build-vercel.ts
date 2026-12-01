@@ -12,6 +12,8 @@ import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 
 const out = ".vercel/output";
+/** The Cloudflare Worker that serves /api/* (wrangler.d1.jsonc). API_ORIGIN="" uses the bundled function instead. */
+const apiOrigin = process.env.API_ORIGIN ?? "https://onesay-api.claude-c9c.workers.dev";
 const run = (cmd: string) => execSync(cmd, { stdio: "inherit" });
 
 rmSync(out, { recursive: true, force: true });
@@ -35,6 +37,8 @@ writeFileSync(
       version: 3,
       routes: [
         { src: "/assets/(.*)", headers: { "cache-control": "public, max-age=31536000, immutable" }, continue: true },
+        // Before the filesystem, so the bundled function can't answer /api itself.
+        ...(apiOrigin ? [{ src: "/api(?:/(.*))?", dest: `${apiOrigin}/api/$1` }] : []),
         { handle: "filesystem" },
         { src: "/api(?:/.*)?", dest: "/api" },
         { src: "/(.*)", dest: "/index.html" },
