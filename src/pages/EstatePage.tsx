@@ -164,6 +164,10 @@ export function EstatePage() {
         />
       )}
 
+      <p role="note" className="mx-auto my-3 w-[calc(100%-2rem)] max-w-[1215px] rounded-[12px] border border-[#e0b252] bg-[#fff7e3] px-3 py-2 text-[14px] leading-6 text-[#6b4700]">
+        <strong className="font-semibold">示例資料</strong>：以下樓盤並非真實放盤，價格同資料只供展示。
+      </p>
+
       <main className={cn("mx-auto w-full max-w-[1247px] px-4 pb-24", searching && "grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]")}>
         <section>
           {!searching && (

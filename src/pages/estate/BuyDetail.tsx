@@ -57,7 +57,7 @@ export function BuyDetail({ listing, onBack }: { listing: Listing; onBack: () =>
         </p>
       </nav>
 
-      <div className="mt-6 grid items-start gap-x-3 gap-y-10 lg:grid-cols-[minmax(0,1fr)_397px]">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] items-start gap-x-3 gap-y-10 lg:grid-cols-[minmax(0,1fr)_397px]">
         <Gallery listing={listing} hero={hero} onPick={setHero} />
 
         <div className="flex flex-col gap-16">

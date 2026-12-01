@@ -175,7 +175,7 @@ The route also requires `Content-Type: application/json` (415 otherwise), which 
 `/api/estates/saved` is public. It limits abuse but does not authenticate anyone:
 
 - **`x-client-id` must be a UUID** (the browser generates one), for reads and writes. Missing or malformed is 400. Whoever knows an id can read and change that set.
-- **Writes** need `Content-Type: application/json` and a body of at most 1 KiB, and are limited to 20 per 60 seconds per client IP (its own `SAVE_LIMIT` binding, with the same approximate counting as above). Over the limit is 429 and the UI rolls the save back. With D1 storage and no binding, writes answer 503.
+- **Writes** need `Content-Type: application/json` and a body of at most 1 KiB, and are limited to 100 per 60 seconds per client IP (its own `SAVE_LIMIT` binding, with the same approximate counting as above). Over the limit is 429 and the UI rolls the save back. With D1 storage and no binding, writes answer 503.
 - **Retention:** the daily cron deletes a set that nobody has read or changed for `SAVED_RETENTION_DAYS`. Opening the estates page counts as use (recorded at most once a day), so an active user's saves don't expire.
 - **Not covered:** the limit slows one address. A caller with many addresses can still grow the table with new ids until the purge.
 
@@ -212,7 +212,7 @@ wrangler secret put ADMIN_TOKEN # paste it; /api/ingest answers 401 until this i
 
 **Or deploy everything to Vercel (no Cloudflare account):** the same API (`worker/app.ts`) also runs as one Vercel Node.js function. `bun run build:vercel` writes `.vercel/output` (Build Output API v3): the SPA as static files, the API bundled by `vite.vercel.config.ts` into `functions/api.func`, and routing that sends `/api/*` to the function and everything else to `index.html`. `vercel.json` points Vercel at that script, so connecting the repo is all it takes.
 
-By default the Vercel build sends `/api/*` to the Cloudflare Worker deployed with `bun run deploy:d1` (`wrangler.d1.jsonc`: API and D1 only). Visitors then share one per-IP limit unless `PROXY_SECRET` is set on both sides. Set `API_ORIGIN=""` when building to serve the API from the Vercel function instead, as described next.
+By default the Vercel build sends `/api/*` to the Cloudflare Worker deployed with `bun run deploy:d1` (`wrangler.d1.jsonc`: API and D1 only). Visitors then share one per-IP limit unless `PROXY_SECRET` is set on both sides: run `sh scripts/set-proxy-secret.sh` once, then rebuild and redeploy. Set `API_ORIGIN=""` when building to serve the API from the Vercel function instead, as described next.
 
 On Vercel, estates come from the in-memory fixtures (`ESTATES_SOURCE=fixtures`), saved items live in function memory (so they can reset when an instance recycles) with no write limit, and `/api/ingest` answers 503: D1, R2, Queues and Workers AI are Cloudflare-only. `ADMIN_TOKEN` is not used there. `/api/intent` always answers with the offline classifier there, even with a `TYPESAFE_API_KEY`: the limits on paid calls need Cloudflare. Optional env var: `SIMULATE_LATENCY=true` (lets the HUD's latency/failure controls act on requests; off by default).
 
