@@ -17,6 +17,10 @@ export type Env = {
   TYPESAFE_API_KEY?: string;
   /** Secret: bearer token for /api/ingest. Unset or under 32 characters refuses every request there. */
   ADMIN_TOKEN?: string;
+  /** Secret: bearer token for /api/agent. Unset or under 32 characters refuses every request there. */
+  AGENT_TOKEN?: string;
+  /** Per-IP rate limit on agent writes. Without it they are refused. */
+  AGENT_LIMIT?: RateLimit;
   /** Per-IP rate limit on paid Jev calls ("ratelimits" in wrangler.jsonc). Without it, intent stays offline. */
   INTENT_LIMIT?: RateLimit;
   /** Most paid Jev calls per UTC day, across everyone. "0" or anything unreadable means none. */

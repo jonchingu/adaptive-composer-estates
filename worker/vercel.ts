@@ -23,6 +23,8 @@ const env = (): Env =>
     TYPESAFE_API_KEY: process.env.TYPESAFE_API_KEY || undefined,
     // Never set here: /api/ingest answers 503 below, before any auth, and this host has nothing else to guard.
     ADMIN_TOKEN: undefined,
+    // No D1 here, so agent publishing stays off too.
+    AGENT_TOKEN: undefined,
     // No rate limit binding or D1 here, so /api/intent never makes a paid call: it answers offline.
     INTENT_LIMIT: undefined,
     JEV_DAILY_LIMIT: "0",

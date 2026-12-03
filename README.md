@@ -52,10 +52,11 @@ Restart `bun dev`. The latency readout in the bottom-right corner switches from 
 | `ESTATES_SOURCE` | `d1` | `fixtures` serves estates from the in-memory mock instead of D1. |
 | `SIMULATE_LATENCY` | `false` | `true` honours the estates HUD's latency/failure headers. `.dev.vars.example` turns it on for local dev. |
 | `ADMIN_TOKEN` | _(empty)_ | Secret. Bearer token for `/api/ingest`, at least 32 characters. Unset or shorter refuses every ingest request. |
+| `AGENT_TOKEN` | _(empty)_ | Secret. Bearer token for `/api/agent` and the agent pages, at least 32 characters. Unset or shorter refuses every request there. |
 | `AUTO_APPLY_CONFIDENCE` | `0.85` | Ingested observations this confident are applied without review. |
 | `EXTRACT_MODEL` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Workers AI model that turns document text into observations. |
 
-Everything except the three secrets lives in `vars` in `wrangler.jsonc`.
+Everything except the secrets lives in `vars` in `wrangler.jsonc`.
 
 ## Card types
 
@@ -151,6 +152,7 @@ Everything runs on Cloudflare: the SPA is served as Workers static assets, and `
 /api/intent     POST   Jev or the offline classifier (the keystroke path: fast, never fails loudly)
 /api/estates    GET    ranked search · /:id detail · /saved list and toggle      → D1
 /api/listings   GET    One Say listings (?deal, ?district) · /:id with the buying page  → D1
+/api/agent      *      list, create, edit and hide listings (agent token)  → D1
 /api/ingest     POST   upload a file, or /sql to register a query (token)        → R2 + Queue
 /api/stars      GET    GitHub star count, edge-cached for an hour
 ```
@@ -159,6 +161,31 @@ Everything runs on Cloudflare: the SPA is served as Workers static assets, and `
 
 ```bash
 curl -H "Authorization: Bearer $ADMIN_TOKEN" -F file=@brochure.pdf http://localhost:3000/api/ingest
+```
+
+#### Agent publishing (`/agent/new`)
+
+極速登盤: paste an owner's message (or fill the basics), check what was read, pick a title and copy, publish. Reading the message and writing the copy are plain code (`src/lib/agent/`), not a model: only what the agent wrote is used. Photos are not supported yet.
+
+Every `/api/agent` route needs `Authorization: Bearer $AGENT_TOKEN` (a different secret from `ADMIN_TOKEN`) and fails closed. The page asks for the token and keeps it in `sessionStorage` for that tab; it must never go into `src/` or a `VITE_*` variable. One shared token means no per-agent identity: anyone holding it can edit or hide every listing. Rotate it with `wrangler secret put AGENT_TOKEN`.
+
+```
+GET   /api/agent/listings        every listing, hidden ones included
+POST  /api/agent/listings        { draft, status? }   (src/lib/agent/draft.ts)
+GET   /api/agent/listings/:id    { listing, draft }
+PATCH /api/agent/listings/:id    { draft?, status? }  hide with { "status": "hidden" }
+```
+
+Writes need `Content-Type: application/json`, at most 32 KiB, and are limited to 30 per 60 seconds per client IP (`AGENT_LIMIT`, counted like the limits below; without the binding they answer 503). Hidden listings leave `/api/listings` and `/estate`, though a cached copy can show for up to 60 seconds.
+
+**Try it locally:** put a token of 32+ characters (`openssl rand -hex 32`) in `.dev.vars` as `AGENT_TOKEN`, run `bun run db:migrate` and `bun dev`, then open http://localhost:3000/agent/new.
+
+**Deploy:** apply migration 0007 **before** the code (the public listings query needs it), then set the secret:
+
+```bash
+wrangler d1 migrations apply estates --remote -c wrangler.d1.jsonc
+wrangler secret put AGENT_TOKEN -c wrangler.d1.jsonc
+bun run deploy:d1
 ```
 
 #### Limits on paid calls
