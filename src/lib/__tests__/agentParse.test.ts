@@ -1,0 +1,176 @@
+import { describe, expect, test } from "bun:test";
+import { applyAddition, fromDraft, readInput, resolveTags, toDraft, valuesOf } from "@/lib/agent/form";
+import { parseLayout, parseListingText, parsePrice, parseSqft } from "@/lib/agent/parse";
+import { checks, templateWriter } from "@/lib/agent/write";
+import { LIMITS } from "@/lib/agent/draft";
+
+const DESIGN =
+  "太古城高山台三房兩廁，實用 685 呎，業主叫 1280 萬，向東南，內園景，近港鐵站，約睇方便。可加相同 video，想突出實用兩稱、家庭客啱住。";
+
+describe("parseListingText", () => {
+  test("reads the design's example", () => {
+    const f = parseListingText(DESIGN);
+    expect(f).toMatchObject({
+      deal: "sale",
+      estate: "太古城",
+      block: "高山台",
+      district: null,
+      kind: null,
+      price: 1280,
+      sqft: 685,
+      beds: 3,
+      baths: 2,
+      halls: null,
+      floor: "",
+      view: "東南・內園景",
+    });
+    expect(f.tags).toEqual(["內園景", "近地鐵站"]);
+    expect(f.features).toEqual([]);
+  });
+
+  test("reads a rental with labels", () => {
+    const f = parseListingText("【租盤】屋苑：PARK YOHO\n座數：第3座\n元朗 高層 兩房一廳一廁 實用面積約512呎 月租$14,800 有裝修 可養寵物");
+    expect(f).toMatchObject({
+      deal: "rent",
+      estate: "PARK YOHO",
+      block: "第3座",
+      district: "元朗",
+      price: 14800,
+      sqft: 512,
+      beds: 2,
+      baths: 1,
+      halls: 1,
+      floor: "高層",
+    });
+    expect(f.tags).toEqual(["有裝修", "寵物友善"]);
+  });
+
+  test("infers the district only from a place the text names", () => {
+    expect(parseListingText("大角咀港灣豪庭 放售 608萬")).toMatchObject({ district: "九龍", area: "大角咀" });
+    expect(parseListingText("深水埗大埔道唐樓 租 9500")).toMatchObject({ district: "九龍", kind: "唐樓", price: 9500, deal: "rent" });
+    expect(parseListingText("港灣豪庭 放售").district).toBeNull();
+  });
+
+  test("returns nothing for what the text does not say", () => {
+    const f = parseListingText("業主想盡快處理，有興趣搵我");
+    expect(f).toMatchObject({
+      price: null,
+      sqft: null,
+      beds: null,
+      baths: null,
+      district: null,
+      kind: null,
+      floor: "",
+      view: "",
+      estate: "",
+    });
+    expect(f.tags).toEqual([]);
+  });
+
+  test("respects negations", () => {
+    const f = parseListingText("沙田第一城 無海景 冇車位 未有裝修 非唐樓 售 500萬");
+    expect(f.tags).toEqual([]);
+    expect(f.view).toBe("");
+    expect(f.kind).toBeNull();
+  });
+
+  test("does not take other amounts or areas as the price or saleable size", () => {
+    const f = parseListingText("嘉湖山莊 售盤 首期60萬 管理費$2,000 叫價598萬 建築面積700呎 花園200呎");
+    expect(f.price).toBe(598);
+    expect(f.sqft).toBeNull();
+    expect(f.warnings.join()).toContain("建築面積");
+    expect(parseListingText("太和中心 連租約 現收租$12,000 售 480萬")).toMatchObject({ deal: "sale", price: 480 });
+  });
+
+  test("warns about several prices and phone numbers", () => {
+    const f = parseListingText("太古城 叫價1280萬，可議至1250萬，電話 9123 4567");
+    expect(f.price).toBe(1280);
+    expect(f.warnings).toHaveLength(2);
+    expect(f.estate).toBe("太古城");
+  });
+});
+
+describe("field values", () => {
+  test("price, area and layout as typed", () => {
+    expect(parsePrice("HK$12.8M", "sale")).toBe(1280);
+    expect(parsePrice("1,280萬", "sale")).toBe(1280);
+    expect(parsePrice("1.28億", "sale")).toBe(12800);
+    expect(parsePrice("12800000", "sale")).toBe(1280);
+    expect(parsePrice("$14,800/月", "rent")).toBe(14800);
+    expect(parsePrice("1.5萬", "rent")).toBe(15000);
+    expect(parsePrice("面議", "sale")).toBeNull();
+    expect(parseSqft("685 sq.ft.")).toBe(685);
+    expect(parseSqft("很大")).toBeNull();
+    expect(parseLayout("三房兩廳兩廁")).toEqual({ beds: 3, baths: 2, halls: 2 });
+    expect(parseLayout("開放式 1浴室")).toEqual({ beds: 0, baths: 1, halls: null });
+    expect(parseLayout("3房")).toEqual({ beds: 3, baths: null, halls: null });
+  });
+});
+
+describe("form and writer", () => {
+  const read = readInput(DESIGN, {}, null);
+  const brief = {
+    fields: { ...read.fields, district: "九龍" as const, kind: "私人屋苑" as const },
+    picks: read.picks,
+    angles: ["近交通", "校網家庭", "即住靚裝"],
+  };
+
+  test("picks at most five tags, layout following the field", () => {
+    expect(resolveTags(read.picks.tags, read.fields.layout)).toEqual(["代理盤", "3房2浴室", "內園景", "近地鐵站"]);
+    expect(resolveTags(read.picks.tags, "2房1浴室")).toContain("2房1浴室");
+    const many = readInput("X苑 3房2廁 海景 山景 開揚 有裝修 連車位 名校網", {}, null);
+    expect(many.picks.tags).toHaveLength(LIMITS.tags);
+  });
+
+  test("typed fields win over the message", () => {
+    const r = readInput(DESIGN, { price: "1200萬", estate: "康怡花園" }, null);
+    expect(r.fields).toMatchObject({ price: "1200萬", estate: "康怡花園", sqft: "685 呎" });
+  });
+
+  test("three titles within the limit, and different ones on request", () => {
+    for (const lang of ["zh", "en"] as const) {
+      const first = templateWriter.titles(brief, lang, 0);
+      expect(first).toHaveLength(3);
+      expect(new Set(first).size).toBe(3);
+      expect(first.every((t) => [...t].length <= LIMITS.title)).toBe(true);
+      expect(templateWriter.titles(brief, lang, 1)).not.toEqual(first);
+    }
+  });
+
+  test("copy invents no walking minutes, school net, renovation, floor or phone number", () => {
+    const all = [templateWriter.copy(brief, "zh"), templateWriter.copy(brief, "en"), ...templateWriter.titles(brief, "zh", 0)].join("\n");
+    expect(all).not.toMatch(/分鐘|校網|靚裝|裝修|樓層|minute|school|renovated/);
+    expect(templateWriter.copy(brief, "zh")).toContain("叫價 1,280 萬");
+    expect(templateWriter.copy(brief, "en")).toContain("HK$12.8M");
+    const texts = checks(brief)
+      .map((c) => c.text)
+      .join("\n");
+    expect(texts).toContain("沒有校網資料來源");
+    expect(texts).toContain("不會自動寫步行分鐘");
+  });
+
+  test("a draft needs every required field", () => {
+    const written = { title: "太古城高山台三房", copy: { zh: "文案", en: "" } };
+    expect(toDraft(read.fields, read.picks, [], written)).toBeNull();
+    const draft = toDraft(brief.fields, brief.picks, [], written)!;
+    expect(draft).toMatchObject({ price: 1280, sqft: 685, beds: 3, baths: 2, halls: null });
+    expect(checks({ ...brief, fields: { ...brief.fields, layout: "3房" } }).some((c) => c.required && c.text.includes("浴室"))).toBe(true);
+    // Loading it again gives the same values.
+    const again = fromDraft(draft);
+    expect(valuesOf(again.fields)).toEqual(valuesOf(brief.fields));
+    expect(toDraft(again.fields, again.picks, [], written)).toEqual(draft);
+  });
+
+  test("立即更新 changes only what the addition speaks about", () => {
+    const next = applyAddition("高層，有裝修，叫價 1250 萬", brief.fields, brief.picks);
+    expect(next.fields).toMatchObject({
+      floor: "高層",
+      price: "1,250萬",
+      estate: "太古城",
+      sqft: "685 呎",
+      deal: "sale",
+      district: "九龍",
+    });
+    expect(next.picks.tags).toContain("有裝修");
+  });
+});

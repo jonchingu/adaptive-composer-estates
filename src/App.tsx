@@ -5,12 +5,14 @@ import { EstatePage } from "@/pages/EstatePage";
 import { EstatesPage } from "@/pages/EstatesPage";
 import { HomePage } from "@/pages/HomePage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { AgentNewPage } from "@/pages/AgentNewPage";
 
 /** Path switch only. The Worker serves index.html for every non-API path. */
 const ROUTES: Record<string, () => React.ReactNode> = {
   "/": HomePage,
   "/estate": EstatePage,
   "/estates": EstatesPage,
+  "/agent/new": AgentNewPage,
 };
 
 export function App() {
