@@ -191,7 +191,7 @@ export function EstatePage() {
         <section>
           {!searching && (
             <>
-              <div className="mt-2 grid grid-cols-3 border-b border-[#e6e2dc]" role="tablist" aria-label="樓盤類別">
+              <div className="mt-2 grid grid-cols-3 gap-2 sm:gap-5" role="tablist" aria-label="樓盤類別">
                 {DEALS.map((deal) => {
                   const on = filters.deal === deal.id;
                   return (
@@ -202,8 +202,8 @@ export function EstatePage() {
                       aria-selected={on}
                       onClick={() => patch({ deal: deal.id })}
                       className={cn(
-                        "h-[52px] text-[18px] font-medium",
-                        on ? "border-b-2 border-[#7a2430] text-[#1c1b19]" : "text-[#8a8680]",
+                        "h-[52px] border-b-2 text-[18px] font-medium text-[#3c4043] sm:text-[20px]",
+                        on ? "border-[#48020c]" : "border-[#e0e0e0]",
                       )}
                     >
                       {deal.label}
@@ -211,137 +211,121 @@ export function EstatePage() {
                   );
                 })}
               </div>
-              <div ref={barRef} className="relative flex flex-wrap items-center gap-2 py-3">
+              {/* One equal column per control, as wide as the card grid below. */}
+              <div ref={barRef} className="grid grid-cols-2 gap-2 pt-6 pb-4 sm:grid-cols-4 xl:grid-cols-8">
                 <button
                   type="button"
-                  className="inline-flex h-9 items-center gap-2 rounded-full border border-[#e4e1db] bg-white px-3 text-[13px]"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-[#48020c] bg-white text-[15px] whitespace-nowrap text-[#48020c]"
                   onClick={() => setMenu(null)}
                 >
-                  <SlidersHorizontal className="size-3.5" />
+                  <SlidersHorizontal className="size-4" />
                   所有篩選條件
                 </button>
-                <FilterChip
+                <FilterSelect
                   label={filters.district ?? "區域"}
                   active={!!filters.district}
                   open={menu === "district"}
-                  onClick={() => setMenu(menu === "district" ? null : "district")}
-                />
-                <FilterChip
+                  onToggle={() => setMenu(menu === "district" ? null : "district")}
+                >
+                  <MenuItem on={filters.district === null} onClick={() => patch({ district: null })}>
+                    全港
+                  </MenuItem>
+                  {DISTRICTS.map((district) => (
+                    <MenuItem key={district} on={filters.district === district} onClick={() => patch({ district })}>
+                      {district}
+                    </MenuItem>
+                  ))}
+                </FilterSelect>
+                <FilterSelect
                   label={filters.kinds.length ? `類別(${filters.kinds.length})` : "類別"}
                   active={filters.kinds.length > 0}
                   open={menu === "kind"}
-                  onClick={() => setMenu(menu === "kind" ? null : "kind")}
-                />
-                <FilterChip
+                  onToggle={() => setMenu(menu === "kind" ? null : "kind")}
+                >
+                  {KINDS.map((kind) => {
+                    const on = filters.kinds.includes(kind);
+                    return (
+                      <MenuItem
+                        key={kind}
+                        on={on}
+                        onClick={() =>
+                          setFilters((current) => ({
+                            ...current,
+                            kinds: on ? current.kinds.filter((item) => item !== kind) : [...current.kinds, kind],
+                          }))
+                        }
+                      >
+                        {kind}
+                      </MenuItem>
+                    );
+                  })}
+                </FilterSelect>
+                <FilterSelect
                   label={filters.deal === "rent" ? "租金" : "售價"}
                   active={filters.price !== "any"}
                   open={menu === "price"}
-                  onClick={() => setMenu(menu === "price" ? null : "price")}
-                />
-                <FilterChip
+                  onToggle={() => setMenu(menu === "price" ? null : "price")}
+                >
+                  {PRICE_OPTIONS[priceKey].map((option) => (
+                    <MenuItem key={option.id} on={filters.price === option.id} onClick={() => patch({ price: option.id })}>
+                      {option.label}
+                    </MenuItem>
+                  ))}
+                </FilterSelect>
+                <FilterSelect
                   label="面積"
                   active={filters.area !== "any"}
                   open={menu === "area"}
-                  onClick={() => setMenu(menu === "area" ? null : "area")}
-                />
-                <FilterChip
+                  onToggle={() => setMenu(menu === "area" ? null : "area")}
+                >
+                  {AREA_OPTIONS.map((option) => (
+                    <MenuItem key={option.id} on={filters.area === option.id} onClick={() => patch({ area: option.id })}>
+                      {option.label}
+                    </MenuItem>
+                  ))}
+                </FilterSelect>
+                <FilterSelect
                   label={filters.beds === 0 ? "房間數量" : (BED_OPTIONS.find((option) => option.id === filters.beds)?.label ?? "房間數量")}
                   active={filters.beds !== 0}
                   open={menu === "beds"}
-                  onClick={() => setMenu(menu === "beds" ? null : "beds")}
-                />
-                <FilterChip
+                  onToggle={() => setMenu(menu === "beds" ? null : "beds")}
+                >
+                  {BED_OPTIONS.map((option) => (
+                    <MenuItem key={option.id} on={filters.beds === option.id} onClick={() => patch({ beds: option.id })}>
+                      {option.label}
+                    </MenuItem>
+                  ))}
+                </FilterSelect>
+                <FilterSelect
                   label={filters.tag ?? "標籤"}
                   active={!!filters.tag}
                   open={menu === "tag"}
-                  onClick={() => setMenu(menu === "tag" ? null : "tag")}
-                />
+                  onToggle={() => setMenu(menu === "tag" ? null : "tag")}
+                  alignRight
+                >
+                  <MenuItem on={filters.tag === null} onClick={() => patch({ tag: null })}>
+                    全部標籤
+                  </MenuItem>
+                  {TAGS.map((tag) => (
+                    <MenuItem key={tag} on={filters.tag === tag} onClick={() => patch({ tag })}>
+                      {tag}
+                    </MenuItem>
+                  ))}
+                </FilterSelect>
                 <button
                   type="button"
-                  className="ml-auto inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] text-[#5c5954] hover:bg-white"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[#333] text-[15px] whitespace-nowrap text-white"
                   onClick={() => setFilters({ ...EMPTY_FILTERS, deal: filters.deal })}
                 >
                   清除選項
-                  <X className="size-3.5" />
+                  <X className="size-4" />
                 </button>
-                {menu === "district" && (
-                  <MenuBox>
-                    <MenuItem on={filters.district === null} onClick={() => patch({ district: null })}>
-                      全港
-                    </MenuItem>
-                    {DISTRICTS.map((district) => (
-                      <MenuItem key={district} on={filters.district === district} onClick={() => patch({ district })}>
-                        {district}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-                {menu === "kind" && (
-                  <MenuBox className="left-[168px]">
-                    {KINDS.map((kind) => {
-                      const on = filters.kinds.includes(kind);
-                      return (
-                        <MenuItem
-                          key={kind}
-                          on={on}
-                          onClick={() =>
-                            setFilters((current) => ({
-                              ...current,
-                              kinds: on ? current.kinds.filter((item) => item !== kind) : [...current.kinds, kind],
-                            }))
-                          }
-                        >
-                          {kind}
-                        </MenuItem>
-                      );
-                    })}
-                  </MenuBox>
-                )}
-                {menu === "price" && (
-                  <MenuBox className="left-[336px]">
-                    {PRICE_OPTIONS[priceKey].map((option) => (
-                      <MenuItem key={option.id} on={filters.price === option.id} onClick={() => patch({ price: option.id })}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-                {menu === "area" && (
-                  <MenuBox className="left-[500px]">
-                    {AREA_OPTIONS.map((option) => (
-                      <MenuItem key={option.id} on={filters.area === option.id} onClick={() => patch({ area: option.id })}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-                {menu === "beds" && (
-                  <MenuBox className="left-[660px]">
-                    {BED_OPTIONS.map((option) => (
-                      <MenuItem key={option.id} on={filters.beds === option.id} onClick={() => patch({ beds: option.id })}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-                {menu === "tag" && (
-                  <MenuBox className="left-[820px]">
-                    <MenuItem on={filters.tag === null} onClick={() => patch({ tag: null })}>
-                      全部標籤
-                    </MenuItem>
-                    {TAGS.map((tag) => (
-                      <MenuItem key={tag} on={filters.tag === tag} onClick={() => patch({ tag })}>
-                        {tag}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
               </div>
             </>
           )}
 
           {showCount && list.status === "ok" && (
-            <p className="pb-3 text-[15px] text-[#3d3a36]">{results.length} 個結果 · 已按最近更新及低於市價排序</p>
+            <p className="pt-1 pb-5 text-[15px] font-semibold text-[#48020c]">{results.length} 個結果 · 已按最近更新及低於市價排序</p>
           )}
 
           {list.status === "loading" ? (
@@ -566,27 +550,46 @@ function Fact({ k, v }: { k: string; v: string }) {
   );
 }
 
-function FilterChip({ label, active, open, onClick }: { label: string; active: boolean; open: boolean; onClick: () => void }) {
+/** A dropdown filter: the pill, and its menu anchored under it. */
+function FilterSelect({
+  label,
+  active,
+  open,
+  onToggle,
+  alignRight,
+  children,
+}: {
+  label: string;
+  active: boolean;
+  open: boolean;
+  onToggle: () => void;
+  alignRight?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <button
-      type="button"
-      aria-expanded={open}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-9 items-center gap-1 rounded-full border px-3 text-[13px]",
-        active ? "border-[#7a2430] bg-[#f8eee9] text-[#7a2430]" : "border-[#e4e1db] bg-white",
+    <div className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className={cn(
+          "flex h-9 w-full items-center justify-between gap-1 rounded-full border px-3 text-[15px]",
+          active ? "border-[#48020c] bg-[#f8eee9] text-[#48020c]" : "border-[#dadce0] bg-white text-[#3c4043]",
+        )}
+      >
+        <span className="truncate">{label}</span>
+        <ChevronDown className="size-4 shrink-0" />
+      </button>
+      {open && (
+        <div
+          className={cn(
+            "absolute top-11 z-20 w-max min-w-full rounded-xl border border-[#eceae6] bg-white p-1 shadow-lg",
+            alignRight ? "right-0" : "left-0",
+          )}
+        >
+          {children}
+        </div>
       )}
-    >
-      {label}
-      <ChevronDown className="size-3.5" />
-    </button>
-  );
-}
-
-function MenuBox({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div className={cn("absolute top-12 left-0 z-20 min-w-[180px] rounded-xl border border-[#eceae6] bg-white p-1 shadow-lg", className)}>
-      {children}
     </div>
   );
 }
