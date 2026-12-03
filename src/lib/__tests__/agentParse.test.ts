@@ -174,3 +174,68 @@ describe("form and writer", () => {
     expect(next.picks.tags).toContain("有裝修");
   });
 });
+
+describe("things the message says the property does not have", () => {
+  const rent = "放租 元朗朗屏邨 1房1廁 實用300呎 月租1萬2 ";
+
+  test.each([
+    "唔包傢俬 唔連車位 不可養寵物",
+    "不包傢俬，不包車位，唔可以養寵物",
+    "唔連傢俬 冇車位 唔係海景",
+    "不包傢俬及車位 無海景、山景 不連租約",
+    "傢俬不包 海景：無 唔近地鐵站",
+  ])("%s adds no tag", (denial) => {
+    const f = parseListingText(rent + denial);
+    expect(f.tags).toEqual([]);
+    expect(f.deal).toBe("rent");
+  });
+
+  test("still reads what is there, next to what is not", () => {
+    expect(parseListingText("唔包傢俬 但有露台 連車位 無敵海景").tags).toEqual(["海景單位", "連車位", "有露台"]);
+    expect(parseListingText("非常開揚 連租約").tags).toEqual(["開揚景", "連租約"]);
+  });
+
+  test("不連租約 alone does not decide sale or rent", () => {
+    expect(parseListingText("港灣豪庭 不連租約").deal).toBeNull();
+    expect(parseListingText("港灣豪庭 放售 608萬 不連租約").deal).toBe("sale");
+  });
+});
+
+describe("spoken amounts", () => {
+  test.each([
+    ["月租1萬2", 12_000],
+    ["月租1萬2千", 12_000],
+    ["月租1萬2500", 12_500],
+    ["租 1萬半", 15_000],
+    ["月租一萬二", null],
+    ["月租2萬8，包差餉", 28_000],
+    ["月租1.5萬", 15_000],
+    ["月租1萬2房1廳", 10_000],
+    ["月租1萬 實用300呎", 10_000],
+  ] as const)("rent: %s", (text, price) => {
+    expect(parseListingText(text).price).toBe(price);
+  });
+
+  test.each([
+    ["售價1億2千萬", 12_000],
+    ["售 1億2000萬", 12_000],
+    ["叫價1億2,000萬", 12_000],
+    ["叫價1億2", 12_000],
+    ["售價1億二千萬", 12_000],
+    ["叫價1億2千5百萬", 12_500],
+    ["叫價1.2億", 12_000],
+    ["叫價1億", 10_000],
+    ["叫價1億3房2廳", 10_000],
+    ["叫價500萬3房", 500],
+    ["叫價500萬三房", 500],
+    ["叫價1千2百萬", 1200],
+  ] as const)("sale: %s", (text, price) => {
+    expect(parseListingText(text).price).toBe(price);
+  });
+
+  test("the price field reads the same forms", () => {
+    expect(parsePrice("1萬2", "rent")).toBe(12_000);
+    expect(parsePrice("1億2千萬", "sale")).toBe(12_000);
+    expect(parsePrice("1億2000萬", "sale")).toBe(12_000);
+  });
+});

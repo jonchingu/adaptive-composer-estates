@@ -31,14 +31,54 @@ const N = "(\\d{1,2}|[一二兩两雙單三四五六七八九])";
 const toCount = (s: string) => DIGITS[s] ?? Number(s);
 const toNumber = (s: string) => Number(s.replace(/,/g, ""));
 
-const NEGATION = /(?:無|冇|沒有|没有|沒|非|不連|不包|未有|未|唔包|唔連|不設)\s*$/;
+/**
+ * "No" in front of a word: 唔包傢俬, 不可養寵物, 唔係海景, 冇車位, and lists such as 不包傢俬及車位.
+ * When unsure, a missed tag is better than advertising something the property doesn't have.
+ */
+const NEGATION =
+  /(?:無|冇|沒有|没有|沒|没|唔|不|非|未|免)(?:係|是|可以|可|能|准|得|包|連|設|有|帶|送|提供|享|近)*\s*(?:(?:傢[俬私]|車位|海景|山景|園景|露台|平台|天台|花園|裝修|寵物)[、及和同或\/])*\s*$/;
+/** "No" written after the word: 海景：無, 傢俬不包. */
+const DENIED_AFTER = /^\s*(?:[:：]\s*(?:無|冇|沒有|没有|不|否)|不包|唔包|欠奉)/;
 
-/** True when the pattern appears at least once without a "no" in front of it. */
+/** True when the pattern appears at least once without being denied. */
 function says(text: string, pattern: RegExp): boolean {
   for (const m of text.matchAll(new RegExp(pattern.source, "gi"))) {
-    if (!NEGATION.test(text.slice(Math.max(0, m.index - 4), m.index))) return true;
+    const before = text.slice(Math.max(0, m.index - 12), m.index);
+    if (!NEGATION.test(before) && !DENIED_AFTER.test(text.slice(m.index + m[0].length))) return true;
   }
   return false;
+}
+
+const CHINESE_DIGIT_AFTER_UNIT = /(?<=\d\s?[億萬万]|\d千)[一二兩两三四五六七八九](?![房睡廳廁浴衛個套邊面年成線號])/g;
+/** What may not follow a lone digit for it to be part of the amount: 500萬3房 is not 503萬. */
+const NOT_AMOUNT = "(?!,\\d|[\\d.房睡廳呎尺廁浴衛個期座樓年月日號成%])";
+
+/**
+ * Spoken amounts become plain figures before anything reads them, so no part is silently dropped:
+ * 1億2千萬 and 1億2000萬 → 12000萬, 1千2百萬 → 1200萬. For rent, 1萬2 → 12000.
+ */
+function expandAmounts(input: string, deal: Deal): string {
+  const thousands = (a?: string, b?: string) => Number(a ?? 0) * 1000 + Number(b ?? 0) * 100;
+  let text = input.replace(CHINESE_DIGIT_AFTER_UNIT, (d) => String(DIGITS[d]));
+
+  const yi = new RegExp(
+    `(\\d+(?:\\.\\d+)?)\\s*億\\s*(?:(半)|(\\d)千(?:(\\d)百?${NOT_AMOUNT})?|(\\d{1,3},?\\d{3}|\\d{3,4})(?![\\d呎尺])|(\\d)${NOT_AMOUNT})?\\s*[萬万]?`,
+    "g",
+  );
+  text = text.replace(yi, (_, n, half, qian, bai, wan, lone) => {
+    const rest = half ? 5000 : wan ? toNumber(wan) : thousands(qian ?? lone, bai);
+    return `${Math.round(Number(n) * 10_000 + rest)}萬`;
+  });
+  text = text.replace(/(\d)千(?:(\d)百)?\s*(?=[萬万])/g, (_, qian, bai) => String(thousands(qian, bai)));
+
+  if (deal === "rent") {
+    const wan = new RegExp(`(\\d+)[萬万](?:(半)|(\\d)千(?:(\\d)百?${NOT_AMOUNT})?|(\\d{3,4})(?![\\d呎尺])|(\\d)${NOT_AMOUNT})`, "g");
+    text = text.replace(wan, (_, n, half, qian, bai, rest, lone) => {
+      const extra = half ? 5000 : rest ? Number(rest) : thousands(qian ?? lone, bai);
+      return String(Number(n) * 10_000 + extra);
+    });
+  }
+  return text;
 }
 
 /** Amounts that are about something other than the asking price or rent. */
@@ -55,7 +95,8 @@ function amounts(text: string, pattern: RegExp) {
 
 const unique = (values: number[]) => [...new Set(values)];
 
-function salePrices(text: string): number[] {
+function salePrices(input: string): number[] {
+  const text = expandAmounts(input, "sale");
   const units = amounts(text, /(?:HK)?\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(億|萬|万|million\b|M\b)/gi).map((m) => {
     const unit = m[2].toLowerCase();
     return toNumber(m[1]) * (unit === "億" ? 10_000 : unit === "m" || unit === "million" ? 100 : 1);
@@ -68,7 +109,8 @@ function salePrices(text: string): number[] {
   return unique([...units, ...dollars, ...bare].filter((v) => v >= 100 && v < 10_000_000));
 }
 
-function rentPrices(text: string): number[] {
+function rentPrices(input: string): number[] {
+  const text = expandAmounts(input, "rent");
   const scale = (unit: string | undefined) => (!unit ? 1 : unit.toLowerCase() === "k" ? 1000 : 10_000);
   const labelled = amounts(
     text,
@@ -81,16 +123,17 @@ function rentPrices(text: string): number[] {
 }
 
 function dealOf(text: string): Deal | null {
-  if (/連租約|收租|回報/.test(text)) return "sale";
+  if (says(text, /連租約|收租|回報/)) return "sale";
   if (/租盤|放租|出租|招租|for rent|to let/i.test(text)) return "rent";
   if (/售|賣|叫價|for sale/i.test(text) || salePrices(text).length) return "sale";
-  if (/租|rent/i.test(text)) return "rent";
+  // 不連租約 is about a tenancy, not an offer to rent out.
+  if (/租(?!約)|rent/i.test(text)) return "rent";
   return null;
 }
 
 /** A price typed into the price field, in the deal's unit. */
 export function parsePrice(input: string, deal: Deal): number | null {
-  const text = input.normalize("NFKC").trim();
+  const text = expandAmounts(input.normalize("NFKC").trim(), deal);
   const m = /^(?:HK)?\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(億|萬|万|million|M|k)?\s*(?:元|蚊)?\s*(?:\/\s*月(?:租)?)?$/i.exec(text);
   if (!m) return null;
   const value = toNumber(m[1]);

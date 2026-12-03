@@ -180,7 +180,10 @@ export function EstatePage() {
           role="note"
           className="mx-auto my-3 w-[calc(100%-2rem)] max-w-[1215px] rounded-[12px] border border-[#e0b252] bg-[#fff7e3] px-3 py-2 text-[14px] leading-6 text-[#6b4700]"
         >
-          <strong className="font-semibold">示例資料</strong>：以下樓盤並非真實放盤，價格同資料只供展示。
+          <strong className="font-semibold">示例資料</strong>：
+          {list.data.listings.every((listing) => listing.sample)
+            ? "以下樓盤並非真實放盤，價格同資料只供展示。"
+            : "標有「示例」的樓盤並非真實放盤，價格同資料只供展示。"}
         </p>
       )}
 
@@ -441,9 +444,13 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
         style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
       >
         <span className="absolute top-3 left-3 rounded-full bg-black/45 px-2 py-0.5 text-[12px] text-white">{listing.tags[0]}</span>
-        <span className="absolute right-3 bottom-3 rounded-full bg-[#1f7a4d] px-2 py-1 text-[12px] text-white">
-          低於同區均價 {listing.belowMarket}%
-        </span>
+        {listing.sample && <SampleMark className="absolute top-3 right-3" />}
+        {/* 0 means nobody compared it with the market, so nothing is claimed. */}
+        {listing.belowMarket > 0 && (
+          <span className="absolute right-3 bottom-3 rounded-full bg-[#1f7a4d] px-2 py-1 text-[12px] text-white">
+            低於同區均價 {listing.belowMarket}%
+          </span>
+        )}
       </span>
       <span className="block px-3 py-3">
         <span className="flex items-start justify-between gap-3">
@@ -459,6 +466,16 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
         </span>
       </span>
     </button>
+  );
+}
+
+function SampleMark({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn("inline-block rounded-full border border-[#e0b252] bg-[#fff7e3] px-2 py-0.5 text-[12px] text-[#6b4700]", className)}
+    >
+      示例
+    </span>
   );
 }
 
@@ -508,6 +525,7 @@ function Detail({ listing, onClose }: { listing: Listing; onClose: () => void })
           style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
         />
         <h2 className="mt-5 text-[28px] leading-9 font-semibold">{listing.name}</h2>
+        {listing.sample && <SampleMark className="mt-2" />}
         <p className="mt-1 text-[14px] text-[#6d6962]">
           {listing.address} · 最後更新於 {listing.updated}
         </p>
@@ -530,7 +548,9 @@ function Detail({ listing, onClose }: { listing: Listing; onClose: () => void })
           <Fact k="樓層" v={listing.floor} />
         </dl>
         <p className="mt-4 text-[13px] text-[#6d6962]">
-          {unitPrice(listing)} · {sale ? "自住 / 投資" : "月租已包差餉"}
+          {unitPrice(listing)}
+          {/* Only the demo rentals state that rates are included. */}
+          {sale ? " · 自住 / 投資" : listing.sample ? " · 月租已包差餉" : ""}
         </p>
       </article>
     </div>

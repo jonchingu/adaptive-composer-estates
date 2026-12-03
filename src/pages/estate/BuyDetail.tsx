@@ -176,7 +176,11 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
           <section>
             <div className="flex items-center justify-between">
               <h2 className="text-[24px] leading-8 font-semibold text-[#3c4043]">屋苑最近成交</h2>
-              <button type="button" className="text-[16px] text-[#999]" onClick={() => setNote("示例資料，未有更多成交紀錄。")}>
+              <button
+                type="button"
+                className="text-[16px] text-[#999]"
+                onClick={() => setNote(listing.sample ? "示例資料，未有更多成交紀錄。" : "未有更多成交紀錄。")}
+              >
                 更多
               </button>
             </div>
@@ -287,7 +291,11 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
               <Globe className="size-5" />
               {shared ? "已複製連結" : "分享比人"}
             </button>
-            {asking && <p className="mt-3 text-[14px] leading-6 text-[#70757a]">示例樓盤，查詢功能未開放，未有發送或記錄任何資料。</p>}
+            {asking && (
+              <p className="mt-3 text-[14px] leading-6 text-[#70757a]">
+                {listing.sample ? "示例樓盤，" : "網上"}查詢功能未開放，未有發送或記錄任何資料。
+              </p>
+            )}
           </div>
           <div className="rounded-[20px] border border-[#e8eaed] bg-white p-5">
             <h2 className="text-[24px] leading-8 font-semibold text-[#3c4043]">樓盤刊登資料</h2>
