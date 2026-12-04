@@ -1,16 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, ChevronDown, Eye, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Bookmark, ChevronDown, Eye, Search, Sparkles, X } from "lucide-react";
+import { FilterBar } from "@/components/estate/FilterBar";
 import { BuyDetail } from "@/pages/estate/BuyDetail";
 import { useListingDetail, useListings } from "@/lib/estate/api";
 import {
   applyFilters,
-  DISTRICTS,
   EMPTY_FILTERS,
   filtersFromQuery,
   hasActiveFilters,
-  KINDS,
   priceLabel,
-  TAGS,
   unitPrice,
   type DealFilter,
   type Filters,
@@ -23,37 +21,6 @@ const DEALS: { id: DealFilter; label: string }[] = [
   { id: "sale", label: "買樓" },
   { id: "rent", label: "租屋" },
 ];
-
-const PRICE_OPTIONS = {
-  sale: [
-    { id: "any" as const, label: "不限" },
-    { id: "low" as const, label: "800萬以下" },
-    { id: "mid" as const, label: "800–1,500萬" },
-    { id: "high" as const, label: "1,500萬以上" },
-  ],
-  rent: [
-    { id: "any" as const, label: "不限" },
-    { id: "low" as const, label: "$12,000 以下" },
-    { id: "mid" as const, label: "$12,000–20,000" },
-    { id: "high" as const, label: "$20,000 以上" },
-  ],
-};
-
-const AREA_OPTIONS = [
-  { id: "any" as const, label: "不限" },
-  { id: "small" as const, label: "500 呎以下" },
-  { id: "mid" as const, label: "500–800 呎" },
-  { id: "large" as const, label: "800 呎以上" },
-];
-
-const BED_OPTIONS = [
-  { id: 0 as const, label: "不限" },
-  { id: 1 as const, label: "1 房" },
-  { id: 2 as const, label: "2 房" },
-  { id: 3 as const, label: "3 房或以上" },
-];
-
-type Menu = "district" | "kind" | "price" | "area" | "beds" | "tag" | null;
 
 function saleIdFromLocation(): string | null {
   const path = window.location.pathname.replace(/\/+$/, "");
@@ -68,8 +35,6 @@ export function EstatePage() {
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<Listing | null>(null);
   const [saleId, setSaleId] = useState<string | null>(saleIdFromLocation);
-  const [menu, setMenu] = useState<Menu>(null);
-  const barRef = useRef<HTMLDivElement>(null);
   const list = useListings();
   const all = useMemo(() => (list.status === "ok" ? list.data.listings : []), [list]);
   const sale = useListingDetail(saleId);
@@ -85,26 +50,11 @@ export function EstatePage() {
     return () => window.removeEventListener("popstate", sync);
   }, []);
 
-  useEffect(() => {
-    const close = (event: MouseEvent) => {
-      if (!barRef.current?.contains(event.target as Node)) setMenu(null);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, []);
-
   const results = useMemo(() => applyFilters(all, filters, searching ? query : ""), [all, filters, query, searching]);
   const showCount = filters.deal !== "all" || hasActiveFilters(filters) || searching;
-  const priceKey = filters.deal === "rent" ? "rent" : "sale";
-
-  const patch = (next: Partial<Filters>) => {
-    setFilters((current) => ({ ...current, ...next }));
-    setMenu(null);
-  };
 
   const openSale = (id: string) => {
     setSelected(null);
-    setMenu(null);
     window.history.pushState({ sale: id }, "", `/estate/${id}`);
     setSaleId(id);
   };
@@ -125,7 +75,6 @@ export function EstatePage() {
     setFilters((current) => filtersFromQuery(text, current));
     setSearching(true);
     setSelected(null);
-    setMenu(null);
   };
 
   if (saleId) {
@@ -187,7 +136,7 @@ export function EstatePage() {
         <section>
           {!searching && (
             <>
-              <div className="mt-2 grid grid-cols-3 border-b border-[#e6e2dc]" role="tablist" aria-label="樓盤類別">
+              <div className="mt-2 grid grid-cols-3 gap-2 sm:gap-5" role="tablist" aria-label="樓盤類別">
                 {DEALS.map((deal) => {
                   const on = filters.deal === deal.id;
                   return (
@@ -196,10 +145,10 @@ export function EstatePage() {
                       type="button"
                       role="tab"
                       aria-selected={on}
-                      onClick={() => patch({ deal: deal.id })}
+                      onClick={() => setFilters((current) => ({ ...current, deal: deal.id }))}
                       className={cn(
-                        "h-[52px] text-[18px] font-medium",
-                        on ? "border-b-2 border-[#7a2430] text-[#1c1b19]" : "text-[#8a8680]",
+                        "h-[52px] border-b-2 text-[18px] font-medium text-[#3c4043] sm:text-[20px]",
+                        on ? "border-[#48020c]" : "border-[#e0e0e0]",
                       )}
                     >
                       {deal.label}
@@ -207,137 +156,12 @@ export function EstatePage() {
                   );
                 })}
               </div>
-              <div ref={barRef} className="relative flex flex-wrap items-center gap-2 py-3">
-                <button
-                  type="button"
-                  className="inline-flex h-9 items-center gap-2 rounded-full border border-[#e4e1db] bg-white px-3 text-[13px]"
-                  onClick={() => setMenu(null)}
-                >
-                  <SlidersHorizontal className="size-3.5" />
-                  所有篩選條件
-                </button>
-                <FilterChip
-                  label={filters.district ?? "區域"}
-                  active={!!filters.district}
-                  open={menu === "district"}
-                  onClick={() => setMenu(menu === "district" ? null : "district")}
-                />
-                <FilterChip
-                  label={filters.kinds.length ? `類別(${filters.kinds.length})` : "類別"}
-                  active={filters.kinds.length > 0}
-                  open={menu === "kind"}
-                  onClick={() => setMenu(menu === "kind" ? null : "kind")}
-                />
-                <FilterChip
-                  label={filters.deal === "rent" ? "租金" : "售價"}
-                  active={filters.price !== "any"}
-                  open={menu === "price"}
-                  onClick={() => setMenu(menu === "price" ? null : "price")}
-                />
-                <FilterChip
-                  label="面積"
-                  active={filters.area !== "any"}
-                  open={menu === "area"}
-                  onClick={() => setMenu(menu === "area" ? null : "area")}
-                />
-                <FilterChip
-                  label={filters.beds === 0 ? "房間數量" : (BED_OPTIONS.find((option) => option.id === filters.beds)?.label ?? "房間數量")}
-                  active={filters.beds !== 0}
-                  open={menu === "beds"}
-                  onClick={() => setMenu(menu === "beds" ? null : "beds")}
-                />
-                <FilterChip
-                  label={filters.tag ?? "標籤"}
-                  active={!!filters.tag}
-                  open={menu === "tag"}
-                  onClick={() => setMenu(menu === "tag" ? null : "tag")}
-                />
-                <button
-                  type="button"
-                  className="ml-auto inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] text-[#5c5954] hover:bg-white"
-                  onClick={() => setFilters({ ...EMPTY_FILTERS, deal: filters.deal })}
-                >
-                  清除選項
-                  <X className="size-3.5" />
-                </button>
-                {menu === "district" && (
-                  <MenuBox>
-                    <MenuItem on={filters.district === null} onClick={() => patch({ district: null })}>
-                      全港
-                    </MenuItem>
-                    {DISTRICTS.map((district) => (
-                      <MenuItem key={district} on={filters.district === district} onClick={() => patch({ district })}>
-                        {district}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-                {menu === "kind" && (
-                  <MenuBox className="left-[168px]">
-                    {KINDS.map((kind) => {
-                      const on = filters.kinds.includes(kind);
-                      return (
-                        <MenuItem
-                          key={kind}
-                          on={on}
-                          onClick={() =>
-                            setFilters((current) => ({
-                              ...current,
-                              kinds: on ? current.kinds.filter((item) => item !== kind) : [...current.kinds, kind],
-                            }))
-                          }
-                        >
-                          {kind}
-                        </MenuItem>
-                      );
-                    })}
-                  </MenuBox>
-                )}
-                {menu === "price" && (
-                  <MenuBox className="left-[336px]">
-                    {PRICE_OPTIONS[priceKey].map((option) => (
-                      <MenuItem key={option.id} on={filters.price === option.id} onClick={() => patch({ price: option.id })}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-                {menu === "area" && (
-                  <MenuBox className="left-[500px]">
-                    {AREA_OPTIONS.map((option) => (
-                      <MenuItem key={option.id} on={filters.area === option.id} onClick={() => patch({ area: option.id })}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-                {menu === "beds" && (
-                  <MenuBox className="left-[660px]">
-                    {BED_OPTIONS.map((option) => (
-                      <MenuItem key={option.id} on={filters.beds === option.id} onClick={() => patch({ beds: option.id })}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-                {menu === "tag" && (
-                  <MenuBox className="left-[820px]">
-                    <MenuItem on={filters.tag === null} onClick={() => patch({ tag: null })}>
-                      全部標籤
-                    </MenuItem>
-                    {TAGS.map((tag) => (
-                      <MenuItem key={tag} on={filters.tag === tag} onClick={() => patch({ tag })}>
-                        {tag}
-                      </MenuItem>
-                    ))}
-                  </MenuBox>
-                )}
-              </div>
+              <FilterBar filters={filters} onChange={setFilters} resultCount={list.status === "ok" ? results.length : null} />
             </>
           )}
 
           {showCount && list.status === "ok" && (
-            <p className="pb-3 text-[15px] text-[#3d3a36]">{results.length} 個結果 · 已按最近更新及低於市價排序</p>
+            <p className="pt-1 pb-5 text-[15px] font-semibold text-[#48020c]">{results.length} 個結果 · 已按最近更新及低於市價排序</p>
           )}
 
           {list.status === "loading" ? (
@@ -544,44 +368,6 @@ function Fact({ k, v }: { k: string; v: string }) {
     </div>
   );
 }
-
-function FilterChip({ label, active, open, onClick }: { label: string; active: boolean; open: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-9 items-center gap-1 rounded-full border px-3 text-[13px]",
-        active ? "border-[#7a2430] bg-[#f8eee9] text-[#7a2430]" : "border-[#e4e1db] bg-white",
-      )}
-    >
-      {label}
-      <ChevronDown className="size-3.5" />
-    </button>
-  );
-}
-
-function MenuBox({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div className={cn("absolute top-12 left-0 z-20 min-w-[180px] rounded-xl border border-[#eceae6] bg-white p-1 shadow-lg", className)}>
-      {children}
-    </div>
-  );
-}
-
-function MenuItem({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn("block w-full rounded-lg px-3 py-2 text-left text-[13px] hover:bg-[#f7f6f3]", on && "bg-[#f8eee9] text-[#7a2430]")}
-    >
-      {children}
-    </button>
-  );
-}
-
 function EstateTopBar({ onHome }: { onHome?: () => void }) {
   const brand = (
     <>
