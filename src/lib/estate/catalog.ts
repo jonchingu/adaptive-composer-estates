@@ -33,7 +33,14 @@ export type Listing = {
   schoolNet: string | null;
   /** Made-up demo listing. The UI labels these; real rows have false. */
   sample: boolean;
+  /** The headline the agent chose. Null or missing: show the name. */
+  title?: string | null;
+  /** Photo ids, cover first (photoUrl turns one into its address). Missing or empty: no photos. */
+  photos?: string[];
 };
+
+/** Where a listing's photo is served (worker/routes/photos.ts). Only published listings' photos are. */
+export const photoUrl = (id: string) => `/api/photos/${encodeURIComponent(id)}`;
 
 export const DISTRICTS: District[] = ["元朗", "天水圍", "大埔", "沙田", "九龍"];
 export const KINDS: Kind[] = ["村屋", "私人屋苑", "豪宅", "唐樓"];

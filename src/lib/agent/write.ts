@@ -170,8 +170,10 @@ function zhCopy(brief: Brief): string {
   const f = facts(brief);
   const { estate, block, view, floor, area, district, deal } = f.fields;
   const rent = deal === "rent";
+  // 馬鞍山新港城 already says where it is.
+  const place = area || district;
   const head = [
-    `${area || district}${estate}${block}${rent ? "租盤" : "放盤"}`,
+    `${estate.startsWith(place) ? "" : place}${estate}${block}${rent ? "租盤" : "放盤"}`,
     f.sqft ? `實用面積 ${f.sqft.toLocaleString("en-HK")} 呎` : "",
     resolveTags(["@layout"], f.fields.layout)[0] ?? "",
     f.price ? (rent ? `月租 $${f.price.toLocaleString("en-HK")}` : `叫價 ${f.price.toLocaleString("en-HK")} 萬`) : "",

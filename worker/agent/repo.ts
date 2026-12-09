@@ -2,15 +2,20 @@ import type { ListingDraft } from "@/lib/agent/draft";
 import type { AgentListing, AgentListingStatus } from "@/lib/agent/types";
 import type { BuyingOverrides } from "@/lib/estate/buying";
 import { LIST_COLS, type ListingRow, toListing } from "../listings/repo";
+import { photosOf } from "../photos/repo";
 
-/** Agent reads and writes on the listings table (migrations 0005, 0007). D1 only. */
+/**
+ * Agent reads and writes on the listings table (migrations 0005, 0007, 0008). D1 only.
+ * The demo rows (sample = 1) are not the agent's: they are neither listed nor editable here.
+ */
 
-type AgentRow = ListingRow & { status: AgentListingStatus; title: string | null; created_at: number; draft: string | null };
+type AgentRow = ListingRow & { status: AgentListingStatus; created_at: number; draft: string | null };
 
-const AGENT_COLS = `${LIST_COLS}, status, title, created_at`;
+const AGENT_COLS = `${LIST_COLS}, status, created_at`;
+const OWN = "sample = 0";
 
-const toAgentListing = (r: AgentRow): AgentListing => ({
-  ...toListing(r),
+const toAgentListing = (r: AgentRow, photos: string[] = []): AgentListing => ({
+  ...toListing(r, photos),
   status: r.status,
   title: r.title ?? r.name,
   createdAt: r.created_at,
@@ -78,6 +83,19 @@ function buyingFrom(d: ListingDraft): BuyingOverrides {
   };
 }
 
+/**
+ * The list and the rent drawer show one paragraph, so the bullet marks go and each line ends as a
+ * sentence: "樓層：高層。景觀／座向：內園景。" rather than one run-on line.
+ */
+export function summaryOf(copy: string): string {
+  return copy
+    .split("\n")
+    .map((line) => line.replace(/^\s*[-•]\s*/, "").trim())
+    .filter(Boolean)
+    .map((line) => (/[。！？!?.；;]$/.test(line) ? line : `${line}。`))
+    .join("");
+}
+
 /** Hong Kong's date, YYYY-MM-DD. */
 const today = (now: number) => new Date(now + 8 * 3_600_000).toISOString().slice(0, 10);
 
@@ -119,8 +137,7 @@ function draftValues(d: ListingDraft, now: number): (string | number | null)[] {
     JSON.stringify(d.tags),
     d.floor || "未提供",
     [d.area || d.district, [d.estate, d.block].filter(Boolean).join(" ")].join(" · "),
-    // The list and the rent drawer show one paragraph, so the bullet marks go.
-    d.copy.zh.replace(/^\s*[-•]\s*/gm, "").replace(/\s*\n\s*/g, " "),
+    summaryOf(d.copy.zh),
     JSON.stringify(buyingFrom(d)),
     d.title,
     JSON.stringify(d),
@@ -129,12 +146,22 @@ function draftValues(d: ListingDraft, now: number): (string | number | null)[] {
   ];
 }
 
+export type CreateOptions = { status: AgentListingStatus; key?: string };
+
 export function agentRepo(db: D1Database) {
-  const row = (id: string) => db.prepare(`SELECT ${AGENT_COLS}, draft FROM listings WHERE id = ?`).bind(id).first<AgentRow>();
+  const row = (id: string) =>
+    db.prepare(`SELECT ${AGENT_COLS}, draft FROM listings WHERE id = ? AND ${OWN}`).bind(id).first<AgentRow>();
 
   const get = async (id: string) => {
     const r = await row(id);
-    return r ? { listing: toAgentListing(r), draft: draftOf(r) } : null;
+    if (!r) return null;
+    const photos = (await photosOf(db, [id])).get(id) ?? [];
+    return { listing: toAgentListing(r, photos), draft: draftOf(r) };
+  };
+
+  const byKey = async (key: string) => {
+    const found = await db.prepare(`SELECT id FROM listings WHERE create_key = ? AND ${OWN}`).bind(key).first<{ id: string }>();
+    return found ? get(found.id) : null;
   };
 
   return {
@@ -142,26 +169,38 @@ export function agentRepo(db: D1Database) {
 
     async list(): Promise<AgentListing[]> {
       const { results } = await db
-        .prepare(`SELECT ${AGENT_COLS} FROM listings ORDER BY updated_at DESC, created_at DESC, id`)
+        .prepare(`SELECT ${AGENT_COLS} FROM listings WHERE ${OWN} ORDER BY updated_at DESC, created_at DESC, id`)
         .bind()
         .all<AgentRow>();
-      return results.map(toAgentListing);
+      const photos = await photosOf(db, results.map((r) => r.id));
+      return results.map((r) => toAgentListing(r, photos.get(r.id)));
     },
 
-    async create(draft: ListingDraft, status: AgentListingStatus, now = Date.now()) {
+    /** `created` is false when `key` names a listing already made, which is returned unchanged. */
+    async create(draft: ListingDraft, { status, key }: CreateOptions, now = Date.now()) {
+      const made = key ? await byKey(key) : null;
+      if (made) return { ...made, created: false };
       const id = `agent-${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-      const cols = ["id", ...DRAFT_COLS, "status", "created_at", "hue", "below_market", "sample"];
-      await db
-        .prepare(`INSERT INTO listings (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
-        // Nothing here is compared with the market, and it is not demo data.
-        .bind(id, ...draftValues(draft, now), status, now, hueOf(id), 0, 0)
-        .run();
-      return (await get(id))!;
+      const cols = ["id", ...DRAFT_COLS, "status", "created_at", "hue", "below_market", "sample", "create_key"];
+      try {
+        await db
+          .prepare(`INSERT INTO listings (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
+          // Nothing here is compared with the market, and it is not demo data.
+          .bind(id, ...draftValues(draft, now), status, now, hueOf(id), 0, 0, key ?? null)
+          .run();
+      } catch (err) {
+        // Two requests with one key at once: the other one made it.
+        const other = key ? await byKey(key) : null;
+        if (other) return { ...other, created: false };
+        throw err;
+      }
+      return { ...(await get(id))!, created: true };
     },
 
     /** Null when there is no such listing. */
     async update(id: string, change: { draft?: ListingDraft; status?: AgentListingStatus }, now = Date.now()) {
       if (!(await row(id))) return null;
+      if (!change.draft && !change.status) return get(id);
       const sets: string[] = [];
       const args: (string | number | null)[] = [];
       if (change.draft) {

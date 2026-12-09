@@ -208,6 +208,10 @@ const AREAS: [string, District][] = (
 
 const DISTRICT_NAMES: District[] = ["天水圍", "元朗", "大埔", "沙田", "九龍"];
 
+/** Places outside the districts the site covers. Read as the area so they don't become the estate. */
+const OTHER_PLACES =
+  "將軍澳 坑口 調景嶺 西貢 荃灣 屯門 葵涌 青衣 東涌 上水 粉嶺 北角 鰂魚涌 灣仔 銅鑼灣 中環 上環 西環 西營盤 香港仔 柴灣 筲箕灣 黃埔 觀塘 藍田 油塘 牛頭角 九龍灣 鑽石山 黃大仙 新蒲崗 美孚 荔枝角 跑馬地 薄扶林 馬灣".split(" ");
+
 /** The name appears as a place, not as part of a road (大埔道 is in 深水埗). */
 const asPlace = (text: string, name: string) => new RegExp(`${name}(?!道|公路)`).test(text);
 
@@ -295,36 +299,61 @@ const HEAD_END =
   /[\s,，。、;；|/·・!！:：()（）]|(?:\d[\d,.]*|[一二兩三四五六七八九])\s*(?:睡?房|呎|尺|萬|廳|億)|開放式|實用|建築|高層|中層|低層|向[東南西北]|[東南西北]{1,2}向|叫價|售價|月租|租金|放租|出租|放售|租盤|售盤|\$|HK/;
 const LEAD = /^(?:\s|[^\p{L}\p{N}]|急售|急租|急放|筍盤|靚盤|新盤|放盤|放售|放租|出售|出租|租盤|售盤|業主|代理)+/u;
 const BLOCK_LIKE = /^(?:第?[\d一二三四五六七八九十A-Z]{1,3}\s*[期座].*|.{1,6}(?:台|閣|軒|座|樓))$/;
-const NOT_A_NAME = /房|呎|裝修|近|業主|你好|港鐵|地鐵|景$|^向|[想盡搵請睇]|有興趣|價/;
+const NOT_A_NAME = /房|呎|裝修|近|業主|你好|港鐵|地鐵|景$|^向|[想盡搵請睇]|有興趣|價|唐樓|村屋|丁屋|豪宅|洋房/;
+/** A road, not a building: 大埔道, 彌敦道, 廣東道. */
+const STREET = /(?:道|路|街|里)$/;
 
-function nameOf(text: string): { estate: string; block: string } {
+type Name = { estate: string; block: string; area: string; warnings: string[] };
+
+function nameOf(text: string): Name {
   const label = (names: string) => new RegExp(`(?:${names})\\s*[:：]\\s*([^,，。;；\\n]+)`).exec(text)?.[1].trim() ?? "";
   let estate = label("屋苑|屋苑名稱|樓盤名稱");
   let block = label("座數|大廈|座數\\s*\\/\\s*大廈");
-  if (estate) return { estate, block };
+  if (estate) return { estate, block, area: "", warnings: [] };
 
   const first = text.split("\n").find((line) => line.trim()) ?? "";
   let rest = first.replace(LEAD, "");
-  // A Latin name keeps its spaces (PARK YOHO).
-  const latin = /^[A-Za-z][A-Za-z0-9.'&-]*(?: [A-Za-z0-9.'&-]*[A-Za-z][A-Za-z0-9.'&-]*)*/.exec(rest)?.[0];
-  const end = latin ? latin.length : (HEAD_END.exec(rest)?.index ?? rest.length);
-  const head = rest.slice(0, end).trim();
-  rest = rest.slice(end).replace(/^[\s·・]+/, "");
+  const take = () => {
+    // A Latin name keeps its spaces (PARK YOHO).
+    const latin = /^[A-Za-z][A-Za-z0-9.'&-]*(?: [A-Za-z0-9.'&-]*[A-Za-z][A-Za-z0-9.'&-]*)*/.exec(rest)?.[0];
+    const end = latin ? latin.length : (HEAD_END.exec(rest)?.index ?? rest.length);
+    const head = rest.slice(0, end).trim();
+    rest = rest.slice(end).replace(/^[\s·・]+/, "");
+    return head;
+  };
+  const isPlace = (name: string) =>
+    DISTRICT_NAMES.includes(name as District) || AREAS.some(([place]) => place === name) || OTHER_PLACES.includes(name);
 
-  const isPlace = DISTRICT_NAMES.includes(head as District) || AREAS.some(([name]) => name === head);
-  if (head.length < 2 || head.length > 16 || isPlace || NOT_A_NAME.test(head)) return { estate: "", block };
+  let head = take();
+  let area = "";
+  // 將軍澳 新都城: the place first, then the name.
+  if (isPlace(head)) {
+    area = head;
+    head = take();
+  }
+  // 馬鞍山新港城: the place is not part of the name. A short rest is (大埔中心, 啟德1號).
+  const prefix = [...AREAS.map(([place]) => place), ...DISTRICT_NAMES, ...OTHER_PLACES]
+    .sort((a, b) => b.length - a.length)
+    .find((place) => head.startsWith(place) && [...head].length - [...place].length >= 3);
+  if (prefix) {
+    area ||= prefix;
+    head = head.slice(prefix.length);
+  }
+  const none = (warnings: string[] = []): Name => ({ estate: "", block, area, warnings });
+  if (head.length < 2 || head.length > 16 || isPlace(head) || NOT_A_NAME.test(head)) return none();
+  if (STREET.test(head)) return none([`「${head}」似是街道，請填寫大廈名稱。`]);
 
   // 太古城高山台 → 太古城 + 高山台
   const joined = /^(.+?(?:城|花園|苑|邨|灣|中心|豪庭|山莊|新村))(.{1,5}(?:台|閣|軒|座)|第?[\d一二三四五六七八九十]{1,3}[期座].*)$/.exec(
     head,
   );
-  if (joined) return { estate: joined[1], block: block || joined[2] };
+  if (joined) return { estate: joined[1], block: block || joined[2], area, warnings: [] };
 
   estate = head;
   const next = rest.split(HEAD_END)[0]?.trim() ?? "";
   const seat = /^第?[\d一二三四五六七八九十A-Z]{1,3}\s*[期座]/.exec(rest)?.[0];
   if (!block) block = seat ?? (BLOCK_LIKE.test(next) && !NOT_A_NAME.test(next) ? next : "");
-  return { estate, block };
+  return { estate, block, area, warnings: [] };
 }
 
 export function parseListingText(input: string): Facts {
@@ -333,7 +362,8 @@ export function parseListingText(input: string): Facts {
   const prices = deal === "rent" ? rentPrices(text) : salePrices(text);
   const { sqft, builtOnly } = sqftOf(text);
   const place = placeOf(text);
-  const warnings = [...place.warnings];
+  const name = nameOf(text);
+  const warnings = [...place.warnings, ...name.warnings];
 
   if (prices.length > 1) warnings.push(`訊息有多個價格（${prices.join("、")}），只取第一個，請核對。`);
   if (builtOnly) warnings.push("訊息只有建築面積，請補填實用面積。");
@@ -341,8 +371,9 @@ export function parseListingText(input: string): Facts {
 
   return {
     deal,
-    ...nameOf(text),
-    area: place.area,
+    estate: name.estate,
+    block: name.block,
+    area: place.area || name.area,
     district: place.district,
     kind: kindOf(text),
     price: prices[0] ?? null,

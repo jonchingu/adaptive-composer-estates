@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type ListingDraft, LIMITS } from "@/lib/agent/draft";
 import { DISTRICTS, KINDS } from "@/lib/estate/catalog";
+import { MAX_PHOTOS } from "../photos/repo";
 
 /** One line of text: trimmed, no control characters. */
 const line = (max: number) =>
@@ -40,8 +41,20 @@ export const draftSchema = z.strictObject({
 
 const status = z.enum(["published", "hidden"]);
 
-export const createSchema = z.strictObject({ draft: draftSchema, status: status.default("published") });
+/** Photo ids in order, cover first (worker/photos/repo.ts checks they exist). */
+const photos = z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(MAX_PHOTOS);
+
+export const createSchema = z.strictObject({
+  draft: draftSchema,
+  status: status.default("published"),
+  photos: photos.optional(),
+  /** The browser's one-off key for this new listing, so a repeat doesn't make a second one. */
+  key: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{16,64}$/)
+    .optional(),
+});
 
 export const patchSchema = z
-  .strictObject({ draft: draftSchema.optional(), status: status.optional() })
-  .refine((body) => body.draft || body.status, "Nothing to change");
+  .strictObject({ draft: draftSchema.optional(), status: status.optional(), photos: photos.optional() })
+  .refine((body) => body.draft || body.status || body.photos, "Nothing to change");

@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // API + D1 only, the backend behind onesay-estates.vercel.app. R2, Queues and Workers AI are left
-  // out (R2 isn't enabled on the account), so /api/ingest answers 401, or 503 with the admin token.
+  // API + D1 + the photo bucket, the backend behind onesay-estates.vercel.app. Queues, Workers AI and the
+  // ingest bucket (FILES) are left out, so /api/ingest answers 401, or 503 with the admin token.
   // Deploy: bun run deploy:d1
   "name": "onesay-api",
   "main": "worker/index.ts",
@@ -11,6 +11,9 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "estates", "database_id": "028fe69c-6916-44e2-9482-2e936e1a9067", "migrations_dir": "migrations" },
   ],
+  // Listing photos (worker/photos). Private: served only through GET /api/photos/:id. Needs R2 enabled on
+  // the account, then once: wrangler r2 bucket create onesay-photos
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "onesay-photos" }],
   // Same limits as wrangler.jsonc. Without SAVE_LIMIT, saving answers 503; without AGENT_LIMIT, publishing does.
   // /api/agent also needs the AGENT_TOKEN secret (32+ characters): wrangler secret put AGENT_TOKEN -c wrangler.d1.jsonc
   "ratelimits": [

@@ -4,6 +4,8 @@ export type Env = {
   FILES: R2Bucket;
   INGEST: Queue<IngestMessage>;
   AI: Ai;
+  /** Listing photos (wrangler.d1.jsonc). Without it, uploads answer 503 and no photo is served. */
+  PHOTOS?: R2Bucket;
   /** Optional: an external Postgres/MySQL reached through Hyperdrive. */
   EXTERNAL_DB?: Hyperdrive;
 
