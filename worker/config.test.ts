@@ -12,6 +12,7 @@ test("production limits", () => {
   expect(config.ratelimits.map((r) => [r.name, r.simple.limit, r.simple.period])).toEqual([
     ["INTENT_LIMIT", 30, 60],
     ["SAVE_LIMIT", 100, 60],
+    ["AGENT_LIMIT", 30, 60],
   ]);
   // Separate counters.
   expect(new Set(config.ratelimits.map((r) => r.namespace_id)).size).toBe(config.ratelimits.length);

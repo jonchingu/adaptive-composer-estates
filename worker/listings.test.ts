@@ -24,6 +24,8 @@ function d1Env(): Env {
   const db = new Database(":memory:");
   migrate(db, "0005_listings");
   migrate(db, "0006_seed_listings");
+  migrate(db, "0007_agent_listings");
+  migrate(db, "0008_listing_photos");
   const DB = {
     prepare: (sql: string) => ({
       bind: (...args: (string | number)[]) => ({

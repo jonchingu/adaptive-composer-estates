@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, ChevronDown, Eye, Search, Sparkles, X } from "lucide-react";
+import { Search, Sparkles, X } from "lucide-react";
 import { FilterBar } from "@/components/estate/FilterBar";
+import { EstateTopBar } from "@/components/estate/TopBar";
 import { BuyDetail } from "@/pages/estate/BuyDetail";
 import { useListingDetail, useListings } from "@/lib/estate/api";
 import {
@@ -8,6 +9,7 @@ import {
   EMPTY_FILTERS,
   filtersFromQuery,
   hasActiveFilters,
+  photoUrl,
   priceLabel,
   unitPrice,
   type DealFilter,
@@ -128,7 +130,10 @@ export function EstatePage() {
           role="note"
           className="mx-auto my-3 w-[calc(100%-2rem)] max-w-[1215px] rounded-[12px] border border-[#e0b252] bg-[#fff7e3] px-3 py-2 text-[14px] leading-6 text-[#6b4700]"
         >
-          <strong className="font-semibold">示例資料</strong>：以下樓盤並非真實放盤，價格同資料只供展示。
+          <strong className="font-semibold">示例資料</strong>：
+          {list.data.listings.every((listing) => listing.sample)
+            ? "以下樓盤並非真實放盤，價格同資料只供展示。"
+            : "標有「示例」的樓盤並非真實放盤，價格同資料只供展示。"}
         </p>
       )}
 
@@ -253,6 +258,7 @@ function SearchBar({ query, onClose }: { query: string; onClose: () => void }) {
 
 function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void }) {
   const price = priceLabel(listing);
+  const cover = listing.photos?.[0];
   return (
     <button
       type="button"
@@ -263,14 +269,24 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
         className="relative block h-40"
         style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
       >
+        {cover && <img src={photoUrl(cover)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
         <span className="absolute top-3 left-3 rounded-full bg-black/45 px-2 py-0.5 text-[12px] text-white">{listing.tags[0]}</span>
-        <span className="absolute right-3 bottom-3 rounded-full bg-[#1f7a4d] px-2 py-1 text-[12px] text-white">
-          低於同區均價 {listing.belowMarket}%
-        </span>
+        {listing.sample && <SampleMark className="absolute top-3 right-3" />}
+        {/* 0 means nobody compared it with the market, so nothing is claimed. */}
+        {listing.belowMarket > 0 && (
+          <span className="absolute right-3 bottom-3 rounded-full bg-[#1f7a4d] px-2 py-1 text-[12px] text-white">
+            低於同區均價 {listing.belowMarket}%
+          </span>
+        )}
       </span>
       <span className="block px-3 py-3">
         <span className="flex items-start justify-between gap-3">
-          <span className="text-[16px] font-medium">{listing.name}</span>
+          <span className="min-w-0">
+            <span className="block text-[16px] font-medium break-words">{listing.title || listing.name}</span>
+            {listing.title && listing.title !== listing.name && (
+              <span className="block text-[12px] text-[#6d6962]">{listing.name}</span>
+            )}
+          </span>
           <span className="shrink-0 text-right">
             <span className="mr-1 text-[11px] text-[#6d6962]">{price.mark}</span>
             <span className="text-[16px] font-semibold">{price.amount}</span>
@@ -282,6 +298,16 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
         </span>
       </span>
     </button>
+  );
+}
+
+function SampleMark({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn("inline-block rounded-full border border-[#e0b252] bg-[#fff7e3] px-2 py-0.5 text-[12px] text-[#6b4700]", className)}
+    >
+      示例
+    </span>
   );
 }
 
@@ -326,11 +352,9 @@ function Detail({ listing, onClose }: { listing: Listing; onClose: () => void })
             <X className="size-4" />
           </button>
         </div>
-        <div
-          className="mt-4 h-48 rounded-2xl"
-          style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
-        />
-        <h2 className="mt-5 text-[28px] leading-9 font-semibold">{listing.name}</h2>
+        <DrawerPhotos listing={listing} />
+        <h2 className="mt-5 text-[28px] leading-9 font-semibold break-words">{listing.title || listing.name}</h2>
+        {listing.sample && <SampleMark className="mt-2" />}
         <p className="mt-1 text-[14px] text-[#6d6962]">
           {listing.address} · 最後更新於 {listing.updated}
         </p>
@@ -353,9 +377,48 @@ function Detail({ listing, onClose }: { listing: Listing; onClose: () => void })
           <Fact k="樓層" v={listing.floor} />
         </dl>
         <p className="mt-4 text-[13px] text-[#6d6962]">
-          {unitPrice(listing)} · {sale ? "自住 / 投資" : "月租已包差餉"}
+          {unitPrice(listing)}
+          {/* Only the demo rentals state that rates are included. */}
+          {sale ? " · 自住 / 投資" : listing.sample ? " · 月租已包差餉" : ""}
         </p>
       </article>
+    </div>
+  );
+}
+
+/** The drawer's photo: the cover large, the rest in a row to pick from. The colour block without photos. */
+function DrawerPhotos({ listing }: { listing: Listing }) {
+  const photos = listing.photos ?? [];
+  const [shown, setShown] = useState(0);
+  const current = photos[shown] ?? photos[0];
+  return (
+    <div className="mt-4">
+      <div
+        className="relative h-48 overflow-hidden rounded-2xl sm:h-64"
+        style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
+      >
+        {current ? (
+          <img src={photoUrl(current)} alt={`${listing.name} 相片 ${shown + 1}`} className="size-full object-cover" />
+        ) : (
+          <span className="absolute right-3 bottom-3 rounded-full bg-white px-2 py-1 text-[12px] text-[#1f1f1f]">暫無相片</span>
+        )}
+      </div>
+      {photos.length > 1 && (
+        <div className="mt-2 flex gap-2 overflow-x-auto">
+          {photos.map((id, index) => (
+            <button
+              key={id}
+              type="button"
+              aria-label={`查看相片 ${index + 1}`}
+              aria-pressed={index === shown}
+              onClick={() => setShown(index)}
+              className={cn("h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2", index === shown ? "border-[#48020c]" : "border-transparent")}
+            >
+              <img src={photoUrl(id)} alt="" loading="lazy" className="size-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -366,60 +429,5 @@ function Fact({ k, v }: { k: string; v: string }) {
       <dt className="text-[12px] text-[#6d6962]">{k}</dt>
       <dd className="mt-1 text-[15px] font-medium">{v}</dd>
     </div>
-  );
-}
-function EstateTopBar({ onHome }: { onHome?: () => void }) {
-  const brand = (
-    <>
-      <Mark />
-      One Say
-    </>
-  );
-  const className = "flex items-center gap-2 text-[22px] font-semibold tracking-tight";
-  return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#eceae6] bg-white px-6">
-      {onHome ? (
-        <button type="button" onClick={onHome} className={className}>
-          {brand}
-        </button>
-      ) : (
-        <a href="/estate" className={className}>
-          {brand}
-        </a>
-      )}
-      <div className="flex items-center gap-2">
-        <IconButton label="瀏覽紀錄">
-          <Eye className="size-[18px]" />
-        </IconButton>
-        <IconButton label="收藏">
-          <Bookmark className="size-[18px]" />
-        </IconButton>
-        <button type="button" className="ml-1 inline-flex h-9 items-center gap-1 rounded-full border border-[#e4e1db] px-3 text-[13px]">
-          中文
-          <ChevronDown className="size-3.5" />
-        </button>
-        <button type="button" className="ml-1 h-9 rounded-full bg-[#3a1218] px-4 text-[13px] font-medium text-white">
-          登入
-        </button>
-      </div>
-    </header>
-  );
-}
-
-function IconButton({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <button type="button" aria-label={label} className="grid size-9 place-items-center rounded-full text-[#3d3a36] hover:bg-[#f3f1ec]">
-      {children}
-    </button>
-  );
-}
-
-function Mark() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
-      <rect width="22" height="22" rx="6" fill="#7a2430" />
-      <path d="M6 15.5 11 6l5 9.5" fill="none" stroke="white" strokeWidth="1.6" />
-      <path d="M8.2 12.2h5.6" stroke="white" strokeWidth="1.6" />
-    </svg>
   );
 }

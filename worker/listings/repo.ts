@@ -2,10 +2,11 @@ import { type BuyingOverrides, type BuyingView, buyingView, type Transaction } f
 import type { Deal, District, Kind, Listing } from "@/lib/estate/catalog";
 import { BUYING, LISTINGS, TRANSACTIONS } from "@/lib/estate/fixtures";
 import type { Env } from "../env";
+import { photosOf } from "../photos/repo";
 
 /**
  * Storage for the One Say page (/estate). Same switch as the composer's estates:
- *   d1:       the listings and transactions tables (migrations 0005, 0006)
+ *   d1:       the listings and transactions tables (migrations 0005–0008); published rows only
  *   fixtures: src/lib/estate/fixtures.ts, no database (the Vercel function, tests)
  */
 
@@ -35,14 +36,18 @@ function detailOf(listing: Listing, overrides: BuyingOverrides | null, sales: Tr
   return { listing, buying: listing.deal === "sale" ? buyingView(listing, overrides, sales) : null };
 }
 
+/** The fixtures as the database serves them: no chosen title, no photos. */
+const asStored = (l: Listing): Listing => ({ ...l, title: null, photos: [] });
+
 function fixturesRepo(): ListingsRepo {
   return {
     async list(filter) {
-      return LISTINGS.filter((l) => matches(l, filter)).sort(byUpdated);
+      return LISTINGS.filter((l) => matches(l, filter)).sort(byUpdated).map(asStored);
     },
     async detail(id) {
-      const listing = LISTINGS.find((l) => l.id === id);
-      if (!listing) return null;
+      const found = LISTINGS.find((l) => l.id === id);
+      if (!found) return null;
+      const listing = asStored(found);
       return detailOf(
         listing,
         BUYING[id] ?? null,
@@ -52,7 +57,7 @@ function fixturesRepo(): ListingsRepo {
   };
 }
 
-type ListingRow = {
+export type ListingRow = {
   id: string;
   deal: Deal;
   name: string;
@@ -73,6 +78,8 @@ type ListingRow = {
   hue: number;
   sample: number;
   updated: string;
+  /** The headline the agent chose (migration 0007); null: the name. */
+  title: string | null;
 };
 
 type TransactionRow = {
@@ -85,7 +92,7 @@ type TransactionRow = {
   sample: number;
 };
 
-function toListing(r: ListingRow): Listing {
+export function toListing(r: ListingRow, photos: string[] = []): Listing {
   return {
     id: r.id,
     deal: r.deal,
@@ -106,6 +113,8 @@ function toListing(r: ListingRow): Listing {
     area: r.area,
     schoolNet: r.school_net,
     sample: r.sample === 1,
+    title: r.title,
+    photos,
   };
 }
 
@@ -122,13 +131,13 @@ function toTransaction(r: TransactionRow): Transaction {
 }
 
 /** Columns the browse list needs: everything but the buying-page copy. */
-const LIST_COLS =
-  "id, deal, name, district, area, kind, price, sqft, beds, baths, tags, below_market, floor, address, summary, school_net, NULL AS buying, hue, sample, updated";
+export const LIST_COLS =
+  "id, deal, name, district, area, kind, price, sqft, beds, baths, tags, below_market, floor, address, summary, school_net, NULL AS buying, hue, sample, updated, title";
 
 function d1Repo(db: D1Database): ListingsRepo {
   return {
     async list(filter) {
-      const where: string[] = [];
+      const where: string[] = ["status = 'published'"];
       const args: string[] = [];
       if (filter.deal) {
         where.push("deal = ?");
@@ -138,22 +147,24 @@ function d1Repo(db: D1Database): ListingsRepo {
         where.push("district = ?");
         args.push(filter.district);
       }
-      const sql = `SELECT ${LIST_COLS} FROM listings${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY updated DESC, below_market DESC`;
+      const sql = `SELECT ${LIST_COLS} FROM listings WHERE ${where.join(" AND ")} ORDER BY updated DESC, below_market DESC`;
       const { results } = await db
         .prepare(sql)
         .bind(...args)
         .all<ListingRow>();
-      return results.map(toListing);
+      const photos = await photosOf(db, results.map((r) => r.id));
+      return results.map((r) => toListing(r, photos.get(r.id)));
     },
 
     async detail(id) {
-      const row = await db.prepare("SELECT * FROM listings WHERE id = ?").bind(id).first<ListingRow>();
+      const row = await db.prepare("SELECT * FROM listings WHERE id = ? AND status = 'published'").bind(id).first<ListingRow>();
       if (!row) return null;
-      const listing = toListing(row);
+      const listing = toListing(row, (await photosOf(db, [id])).get(id));
       if (listing.deal !== "sale") return detailOf(listing, null, []);
       const { results } = await db
-        .prepare("SELECT * FROM transactions WHERE development = ? ORDER BY date DESC, address DESC LIMIT 20")
-        .bind(listing.name)
+        // A real listing never shows made-up sales, even when its development shares a demo name.
+        .prepare("SELECT * FROM transactions WHERE development = ? AND sample <= ? ORDER BY date DESC, address DESC LIMIT 20")
+        .bind(listing.name, listing.sample ? 1 : 0)
         .all<TransactionRow>();
       return detailOf(listing, row.buying ? (JSON.parse(row.buying) as BuyingOverrides) : null, results.map(toTransaction));
     },

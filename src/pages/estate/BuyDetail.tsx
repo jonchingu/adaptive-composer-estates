@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Building2, ChevronLeft, Globe, Image, MapPin, Phone } from "lucide-react";
-import { type BuyingView, salePsf } from "@/lib/estate/buying";
-import type { Listing } from "@/lib/estate/catalog";
+import { type BuyingView, roomsText, salePsf } from "@/lib/estate/buying";
+import { type Listing, photoUrl } from "@/lib/estate/catalog";
 import { cn } from "@/lib/utils";
 
 const CHECKS = [
@@ -120,7 +120,7 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
             <h2 className="text-[24px] leading-8 font-semibold text-[#3c4043]">詳情</h2>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               <Fact label="實用面積" value={`${listing.sqft.toLocaleString("en-HK")} 呎`} hint={`約 $${psf.toLocaleString("en-HK")}/呎`} />
-              <Fact label="間隔" value={`${listing.beds} 房，${view.halls}廳`} hint="自住 / 投資" />
+              <Fact label="間隔" value={roomsText(listing.beds, view.halls)} hint="自住 / 投資" />
               <Fact label="樓層" value={view.floorBand} hint={view.floorNo || listing.kind} />
               <Fact label="小學校網" value={view.primaryNet} hint="查看校網" />
               <Fact label="中學校網" value={view.secondaryNet} hint="查看校網" />
@@ -176,7 +176,11 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
           <section>
             <div className="flex items-center justify-between">
               <h2 className="text-[24px] leading-8 font-semibold text-[#3c4043]">屋苑最近成交</h2>
-              <button type="button" className="text-[16px] text-[#999]" onClick={() => setNote("示例資料，未有更多成交紀錄。")}>
+              <button
+                type="button"
+                className="text-[16px] text-[#999]"
+                onClick={() => setNote(listing.sample ? "示例資料，未有更多成交紀錄。" : "未有更多成交紀錄。")}
+              >
                 更多
               </button>
             </div>
@@ -287,14 +291,18 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
               <Globe className="size-5" />
               {shared ? "已複製連結" : "分享比人"}
             </button>
-            {asking && <p className="mt-3 text-[14px] leading-6 text-[#70757a]">示例樓盤，查詢功能未開放，未有發送或記錄任何資料。</p>}
+            {asking && (
+              <p className="mt-3 text-[14px] leading-6 text-[#70757a]">
+                {listing.sample ? "示例樓盤，" : "網上"}查詢功能未開放，未有發送或記錄任何資料。
+              </p>
+            )}
           </div>
           <div className="rounded-[20px] border border-[#e8eaed] bg-white p-5">
             <h2 className="text-[24px] leading-8 font-semibold text-[#3c4043]">樓盤刊登資料</h2>
             <dl className="mt-3 space-y-2 text-[16px] leading-6 text-[#3c4043]">
               <Row k="樓盤編號：" v={view.code} />
               <Row k="刊登/續期日：" v={view.listedOn} />
-              <Row k="放盤到期日：" v={view.expiresOn} />
+              {view.expiresOn && <Row k="放盤到期日：" v={view.expiresOn} />}
               <Row k="記錄更新：" v={view.updatedAgo} />
             </dl>
           </div>
@@ -308,8 +316,11 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
   );
 }
 
+/** Three tiles, the picked one large. With photos they show the photos; without, colour blocks and 暫無相片. */
 function Gallery({ listing, hero, onPick }: { listing: Listing; hero: number; onPick: (index: number) => void }) {
-  const slots = [hero, (hero + 1) % 3, (hero + 2) % 3];
+  const photos = listing.photos ?? [];
+  const count = Math.max(3, photos.length);
+  const slots = [hero, (hero + 1) % count, (hero + 2) % count];
   return (
     <div className="grid gap-3 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_397px]">
       <PhotoButton listing={listing} index={slots[0]} className="h-[280px] lg:h-[440px]" onClick={() => onPick(slots[0])} />
@@ -319,7 +330,7 @@ function Gallery({ listing, hero, onPick }: { listing: Listing; hero: number; on
           <PhotoButton listing={listing} index={slots[2]} className="h-[160px] lg:h-[214px]" onClick={() => onPick(slots[2])} />
           <p className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-[12px] bg-white p-2 text-[16px] leading-6 font-semibold text-[#1f1f1f] shadow-sm">
             <Image className="size-6" />
-            暫無相片
+            {photos.length ? `共 ${photos.length} 張相片` : "暫無相片"}
           </p>
         </div>
       </div>
@@ -328,14 +339,19 @@ function Gallery({ listing, hero, onPick }: { listing: Listing; hero: number; on
 }
 
 function PhotoButton({ listing, index, className, onClick }: { listing: Listing; index: number; className: string; onClick: () => void }) {
+  const photo = listing.photos?.[index];
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn("w-full overflow-hidden rounded-[20px]", className)}
-      aria-label={`查看圖位 ${index + 1}`}
+      aria-label={photo ? `查看相片 ${index + 1}` : `查看圖位 ${index + 1}`}
     >
-      <span className="block size-full" style={{ background: swatch(listing.hue, index * 28) }} />
+      {photo ? (
+        <img src={photoUrl(photo)} alt={`${listing.name} 相片 ${index + 1}`} className="block size-full object-cover" />
+      ) : (
+        <span className="block size-full" style={{ background: swatch(listing.hue, index * 28) }} />
+      )}
     </button>
   );
 }
