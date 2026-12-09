@@ -131,9 +131,20 @@ function dealOf(text: string): Deal | null {
   return null;
 }
 
-/** A price typed into the price field, in the deal's unit. */
+/** The words that may go before a typed price, each saying which kind of listing it is. */
+const PRICE_LABEL = /^(?:(月租金?|租金)|叫價|售價)\s*:?\s*/;
+
+/** Sale or rent as the typed price's own label says it; null when it has none. */
+export function priceLabel(input: string): Deal | null {
+  const m = PRICE_LABEL.exec(input.normalize("NFKC").trim());
+  return m ? (m[1] ? "rent" : "sale") : null;
+}
+
+/** A price typed into the price field, in the deal's unit. Null when its label says the other deal. */
 export function parsePrice(input: string, deal: Deal): number | null {
-  const text = expandAmounts(input.normalize("NFKC").trim(), deal);
+  const label = priceLabel(input);
+  if (label && label !== deal) return null;
+  const text = expandAmounts(input.normalize("NFKC").trim().replace(PRICE_LABEL, ""), deal);
   const m = /^(?:HK)?\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(億|萬|万|million|M|k)?\s*(?:元|蚊)?\s*(?:\/\s*月(?:租)?)?$/i.exec(text);
   if (!m) return null;
   const value = toNumber(m[1]);

@@ -1,10 +1,11 @@
 import type { Deal, District, Kind } from "@/lib/estate/catalog";
 import { type ListingDraft, LIMITS } from "./draft";
-import { type Facts, parseLayout, parseListingText, parsePrice, parseSqft } from "./parse";
+import { type Facts, parseLayout, parseListingText, parsePrice, parseSqft, priceLabel } from "./parse";
 
 /** The editable fields as the agent sees them: text, until it is turned into a draft. */
 export type Fields = {
-  deal: Deal;
+  /** "" until the message, the price label or the agent says sale or rent. */
+  deal: Deal | "";
   estate: string;
   block: string;
   area: string;
@@ -18,7 +19,7 @@ export type Fields = {
 };
 
 export const EMPTY_FIELDS: Fields = {
-  deal: "sale",
+  deal: "",
   estate: "",
   block: "",
   area: "",
@@ -36,8 +37,8 @@ export const LAYOUT_TAG = "@layout";
 
 export type Picks = { tags: string[]; features: string[] };
 
-export function priceText(price: number, deal: Deal): string {
-  return deal === "sale" ? `${price.toLocaleString("en-HK")}萬` : `$${price.toLocaleString("en-HK")}`;
+export function priceText(price: number, deal: Deal | ""): string {
+  return deal !== "rent" ? `${price.toLocaleString("en-HK")}萬` : `$${price.toLocaleString("en-HK")}`;
 }
 
 export function layoutText(beds: number | null, baths: number | null, halls: number | null): string {
@@ -79,10 +80,13 @@ const merge = (picked: string[], more: string[], max: number) => [...new Set([..
 /** First pass: what the agent typed into the manual fields wins over what the message says. */
 export function readInput(message: string, typed: Partial<Fields>, deal: Deal | null) {
   const facts = parseListingText(message);
-  const fields = fieldsFrom(facts, { ...EMPTY_FIELDS, deal: deal ?? facts.deal ?? "sale" });
+  // The agent's sale/rent choice, else what the label on their typed price says.
+  const chosen = deal ?? priceLabel(typed.price ?? "");
+  // Neither said: left blank, and publishing waits until the agent picks one.
+  const fields = fieldsFrom(facts, { ...EMPTY_FIELDS, deal: chosen ?? facts.deal ?? "" });
   // A price is read in the deal's unit, so the agent's sale/rent choice has to be known first.
-  if (deal && facts.deal && deal !== facts.deal) fields.price = "";
-  if (deal) fields.deal = deal;
+  if (chosen && facts.deal && chosen !== facts.deal) fields.price = "";
+  if (chosen) fields.deal = chosen;
   for (const [key, value] of Object.entries(typed) as [keyof Fields, string][]) {
     if (value.trim()) Object.assign(fields, { [key]: value.trim() });
   }
@@ -125,7 +129,7 @@ export type Values = {
 };
 
 export function valuesOf(fields: Fields): Values {
-  return { price: parsePrice(fields.price, fields.deal), sqft: parseSqft(fields.sqft), ...parseLayout(fields.layout) };
+  return { price: fields.deal ? parsePrice(fields.price, fields.deal) : null, sqft: parseSqft(fields.sqft), ...parseLayout(fields.layout) };
 }
 
 export type Written = { title: string; copy: { zh: string; en: string } };
@@ -135,10 +139,10 @@ export function toDraft(fields: Fields, picks: Picks, angles: string[], written:
   const { price, sqft, beds, baths, halls } = valuesOf(fields);
   const tags = resolveTags(picks.tags, fields.layout);
   const title = written.title.trim();
-  if (!fields.estate.trim() || !fields.district || !fields.kind || !price || !sqft || beds === null || baths === null) return null;
+  if (!fields.deal || !fields.estate.trim() || !fields.district || !fields.kind || !price || !sqft || beds === null || baths === null) return null;
   if (!title || !written.copy.zh.trim() || !tags.length) return null;
   return {
-    deal: fields.deal,
+    deal: fields.deal as Deal,
     estate: fields.estate.trim(),
     block: fields.block.trim(),
     area: fields.area.trim(),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyAddition, fromDraft, readInput, resolveTags, toDraft, valuesOf } from "@/lib/agent/form";
-import { parseLayout, parseListingText, parsePrice, parseSqft } from "@/lib/agent/parse";
+import { parseLayout, parseListingText, parsePrice, parseSqft, priceLabel } from "@/lib/agent/parse";
 import { checks, templateWriter } from "@/lib/agent/write";
 import { LIMITS } from "@/lib/agent/draft";
 
@@ -237,5 +237,57 @@ describe("spoken amounts", () => {
     expect(parsePrice("1萬2", "rent")).toBe(12_000);
     expect(parsePrice("1億2千萬", "sale")).toBe(12_000);
     expect(parsePrice("1億2000萬", "sale")).toBe(12_000);
+  });
+});
+
+describe("labelled prices in the price field", () => {
+  const typed = { estate: "太古城", sqft: "500", layout: "2房1廁" };
+
+  test("reads the amount after 月租, 租金, 叫價 and 售價", () => {
+    for (const text of ["月租 15000", "月租15000", "月租：$15,000", "租金 15000", "月租金 1萬5"])
+      expect(parsePrice(text, "rent")).toBe(15_000);
+    for (const text of ["叫價 438萬", "叫價438萬", "售價: HK$4.38M"]) expect(parsePrice(text, "sale")).toBe(438);
+    expect(priceLabel("15000")).toBeNull();
+  });
+
+  test("a label for the other deal is not a price", () => {
+    expect(parsePrice("月租 15000", "sale")).toBeNull();
+    expect(parsePrice("叫價 438萬", "rent")).toBeNull();
+  });
+
+  test("the label decides sale or rent when the agent chose neither", () => {
+    expect(readInput("", { ...typed, price: "月租 15000" }, null).fields.deal).toBe("rent");
+    expect(readInput("放租", { ...typed, price: "叫價 438萬" }, null).fields.deal).toBe("sale");
+  });
+
+  test("a label against the agent's choice is reported and blocks the price", () => {
+    const { fields, picks } = readInput("", { ...typed, price: "月租 15000" }, "sale");
+    expect(fields.deal).toBe("sale");
+    expect(valuesOf(fields).price).toBeNull();
+    const required = checks({ fields, picks, angles: [] }).filter((c) => c.required);
+    expect(required.map((c) => c.text)).toContain("價格寫明是租金，但放盤類別是售盤，請更改其中一項。");
+    expect(required.some((c) => c.text.startsWith("請填寫價格"))).toBe(false);
+  });
+});
+
+describe("sale or rent left unsaid", () => {
+  const typed = { estate: "太古城", price: "1280萬", sqft: "500", layout: "2房1廁" };
+
+  test("stays blank, asks the agent, and blocks publishing", () => {
+    const { fields, picks } = readInput("", typed, null);
+    expect(fields.deal).toBe("");
+    expect(valuesOf(fields).price).toBeNull();
+    const required = checks({ fields, picks, angles: [] }).filter((c) => c.required).map((c) => c.text);
+    expect(required).toContain("請選擇售盤或租盤。");
+    expect(required.some((t) => t.startsWith("請填寫價格"))).toBe(false);
+    const written = { title: "太古城兩房", copy: { zh: "太古城放盤。", en: "" } };
+    const ready = { ...fields, district: "九龍" as const, kind: "私人屋苑" as const };
+    expect(toDraft(ready, picks, [], written)).toBeNull();
+    expect(toDraft({ ...ready, deal: "sale" }, picks, [], written)?.price).toBe(1280);
+  });
+
+  test("the message still decides it when it says so", () => {
+    expect(readInput("太古城放租，月租 15000", {}, null).fields.deal).toBe("rent");
+    expect(readInput("太古城叫價 1280萬", {}, null).fields.deal).toBe("sale");
   });
 });

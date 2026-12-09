@@ -104,7 +104,7 @@ export function ReviewStep({
   const values = valuesOf(fields);
   const preview: Listing = {
     id: "preview",
-    deal: fields.deal,
+    deal: fields.deal || "sale",
     name: fields.estate,
     district: fields.district || "九龍",
     kind: fields.kind || "私人屋苑",
@@ -137,8 +137,9 @@ export function ReviewStep({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="放盤類別">
+          <Field label="放盤類別" required>
             <select className={inputClass} value={fields.deal} onChange={(e) => setField({ deal: e.target.value as Fields["deal"] })}>
+              <option value="">請選擇</option>
               <option value="sale">售盤（價格以萬計）</option>
               <option value="rent">租盤（月租）</option>
             </select>

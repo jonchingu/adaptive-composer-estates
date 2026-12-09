@@ -1,6 +1,7 @@
 import type { District } from "@/lib/estate/catalog";
 import { LIMITS } from "./draft";
 import { type Fields, resolveTags, valuesOf, type Picks } from "./form";
+import { priceLabel } from "./parse";
 
 /**
  * Titles, promo copy and the agent's checklist, built from templates over the confirmed fields.
@@ -234,7 +235,11 @@ export function checks(brief: Brief, warnings: string[] = []): Check[] {
   need(!fields.estate.trim(), "請填寫屋苑名稱。");
   need(!fields.district, "請選擇地區（目前只支援元朗、天水圍、大埔、沙田、九龍）。");
   need(!fields.kind, "請選擇物業類別。");
-  need(!f.price, "請填寫價格，例如 1280萬、HK$12.8M，租盤填月租。");
+  need(!fields.deal, "請選擇售盤或租盤。");
+  const label = priceLabel(fields.price);
+  const clash = !!fields.deal && label !== null && label !== fields.deal;
+  need(clash, `價格寫明是${label === "rent" ? "租金" : "售價"}，但放盤類別是${fields.deal === "rent" ? "租盤" : "售盤"}，請更改其中一項。`);
+  need(!!fields.deal && !f.price && !clash, "請填寫價格，例如 1280萬、HK$12.8M，租盤填月租。");
   need(!f.sqft, "請填寫實用面積（呎）。");
   need(f.beds === null || f.baths === null, "請在「間隔」寫明房數及浴室數目，例如 3房2浴室。");
   need(!f.tags.length, "請最少選一個標籤。");
