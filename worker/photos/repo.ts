@@ -39,17 +39,22 @@ export function photosRepo(db: D1Database, bucket: R2Bucket) {
       return { id, width: photo.width, height: photo.height };
     },
 
-    /**
-     * Makes `ids`, in this order, the listing's photos (the first is the cover). Its photos left out are
-     * deleted. Each id must be an upload not yet saved with a listing, or already this listing's.
-     */
-    async setForListing(listingId: string, ids: string[]) {
+    /** Throws 400 unless `ids` could be saved with the listing (`null`: a listing not yet made). Changes nothing. */
+    async check(listingId: string | null, ids: string[]) {
       if (ids.length > MAX_PHOTOS) throw new HttpError(400, `At most ${MAX_PHOTOS} photos`);
       if (new Set(ids).size !== ids.length) throw new HttpError(400, "A photo is listed twice");
       for (const id of ids) {
         const row = await db.prepare("SELECT listing_id FROM listing_photos WHERE id = ?").bind(id).first<{ listing_id: string | null }>();
         if (!row || (row.listing_id !== null && row.listing_id !== listingId)) throw new HttpError(400, "Unknown photo");
       }
+    },
+
+    /**
+     * Makes `ids`, in this order, the listing's photos (the first is the cover). Its photos left out are
+     * deleted. Each id must be an upload not yet saved with a listing, or already this listing's.
+     */
+    async setForListing(listingId: string, ids: string[]) {
+      await this.check(listingId, ids);
       const { results } = await db
         .prepare("SELECT id FROM listing_photos WHERE listing_id = ?")
         .bind(listingId)

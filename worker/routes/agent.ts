@@ -62,8 +62,17 @@ export const agent = new Hono<AppEnv>()
   .post("/listings", ...write, async (c) => {
     const { draft, status, photos, key } = createSchema.parse(await c.req.json());
     const store = photosFor(c, photos);
+    // Check the photos before the listing exists, so a bad id leaves nothing behind.
+    if (store && photos) await store.check(null, photos);
     const made = await agentRepo(c.env.DB).create(draft, { status, key });
-    if (!made.created) return c.json({ listing: made.listing, draft: made.draft }, 200);
+    if (!made.created) {
+      // A retry whose first attempt saved the listing but not its photos: attach them now.
+      if (store && photos) {
+        await store.setForListing(made.listing.id, photos);
+        return c.json((await agentRepo(c.env.DB).get(made.listing.id))!, 200);
+      }
+      return c.json({ listing: made.listing, draft: made.draft }, 200);
+    }
     if (store && photos) {
       await store.setForListing(made.listing.id, photos);
       const saved = (await agentRepo(c.env.DB).get(made.listing.id))!;

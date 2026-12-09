@@ -450,6 +450,22 @@ describe("listing photos", () => {
     expect((edited.body.listing as AgentListing).photos).toEqual([ids[1], ids[0]]);
   });
 
+  test("a bad photo id creates nothing, and a retry with the same key attaches the photos", async () => {
+    const { call, ids, db } = await withPhotos(2);
+    const count = () => (db.query("SELECT COUNT(*) AS n FROM listings WHERE id LIKE 'agent-%'").get() as { n: number }).n;
+    const before = count();
+    const bad = await call("/agent/listings", { method: "POST", body: { draft, photos: ["f".repeat(32)], key: "retry-key-0000001" } });
+    expect(bad.status).toBe(400);
+    expect(count()).toBe(before);
+    // A listing saved without photos under a key (an earlier attempt), then retried with photos.
+    const first = await call("/agent/listings", { method: "POST", body: { draft, key: "retry-key-0000002" } });
+    expect(first.status).toBe(201);
+    const retry = await call("/agent/listings", { method: "POST", body: { draft, key: "retry-key-0000002", photos: ids } });
+    expect(retry.status).toBe(200);
+    expect((retry.body.listing as AgentListing).photos).toEqual(ids);
+    expect(count()).toBe(before + 1);
+  });
+
   test("refuses unknown ids, another listing's photos, repeats and more than 10", async () => {
     const { call, ids } = await withPhotos(2);
     const { id: first } = (await call("/agent/listings", { method: "POST", body: { draft, photos: [ids[0]] } })).body.listing as AgentListing;
