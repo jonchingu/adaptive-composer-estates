@@ -5,8 +5,11 @@ import type { CleanPhoto } from "./image";
 
 /** Photos one listing may have. */
 export const MAX_PHOTOS = 10;
-/** Uploaded but not yet saved with a listing, across all agents. Bounds what a leaked token can park in R2. */
-export const MAX_UNATTACHED = 40;
+/**
+ * Uploaded but not yet saved with a listing, across all agents. Bounds what a leaked token can park in R2
+ * (100 × 3 MB), and leaves room for several abandoned drafts before the daily sweep clears them.
+ */
+export const MAX_UNATTACHED = 100;
 /** An upload never saved with a listing is deleted after this long. */
 export const UNATTACHED_TTL_MS = 24 * 3_600_000;
 
@@ -40,23 +43,37 @@ export function photosRepo(db: D1Database, bucket: R2Bucket) {
     },
 
     /**
-     * Makes `ids`, in this order, the listing's photos (the first is the cover). Its photos left out are
-     * deleted. Each id must be an upload not yet saved with a listing, or already this listing's.
+     * Throws 400 unless each id is an upload not yet saved with a listing, or already `listingId`'s.
+     * Run before a new listing is made, so a bad id doesn't leave it published without its photos.
      */
-    async setForListing(listingId: string, ids: string[]) {
+    async check(listingId: string | null, ids: string[]) {
       if (ids.length > MAX_PHOTOS) throw new HttpError(400, `At most ${MAX_PHOTOS} photos`);
       if (new Set(ids).size !== ids.length) throw new HttpError(400, "A photo is listed twice");
       for (const id of ids) {
         const row = await db.prepare("SELECT listing_id FROM listing_photos WHERE id = ?").bind(id).first<{ listing_id: string | null }>();
         if (!row || (row.listing_id !== null && row.listing_id !== listingId)) throw new HttpError(400, "Unknown photo");
       }
+    },
+
+    /**
+     * Makes `ids`, in this order, the listing's photos (the first is the cover). Its photos left out are
+     * deleted. Each id must be an upload not yet saved with a listing, or already this listing's.
+     */
+    async setForListing(listingId: string, ids: string[]) {
+      await this.check(listingId, ids);
       const { results } = await db
         .prepare("SELECT id FROM listing_photos WHERE listing_id = ?")
         .bind(listingId)
         .all<{ id: string }>();
       await remove(results.map((r) => r.id).filter((id) => !ids.includes(id)));
-      for (const [position, id] of ids.entries())
-        await db.prepare("UPDATE listing_photos SET listing_id = ?, position = ? WHERE id = ?").bind(listingId, position, id).run();
+      for (const [position, id] of ids.entries()) {
+        // Only if still free or ours: another save may have taken it since the check.
+        const { meta } = await db
+          .prepare("UPDATE listing_photos SET listing_id = ?, position = ? WHERE id = ? AND (listing_id IS NULL OR listing_id = ?)")
+          .bind(listingId, position, id, listingId)
+          .run();
+        if (!meta.changes) throw new HttpError(409, "A photo was just saved with another listing");
+      }
     },
 
     /** A photo with its listing's status; null when there is no such photo. */

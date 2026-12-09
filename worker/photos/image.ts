@@ -42,30 +42,35 @@ const concat = (parts: Uint8Array[]) => {
   return out;
 };
 
-/** JPEG: drops APP1 (EXIF, XMP), APP3–APP13 and APP15 (IPTC and others) and comments. Keeps JFIF, ICC colour and Adobe. */
+/**
+ * JPEG: drops APP1 (EXIF, XMP), APP3–APP13 and APP15 (IPTC and others), comments, and APP2 unless it is
+ * the ICC colour profile. Keeps JFIF and Adobe. Reads to the end-of-image marker and drops what follows:
+ * phones append more pictures there (MPF previews, gain maps), each with its own EXIF and GPS.
+ */
 function jpeg(b: Uint8Array) {
   const keep: Uint8Array[] = [b.subarray(0, 2)];
   let width = 0;
   let height = 0;
+  let scanned = false;
   let i = 2;
-  while (i + 4 <= b.length) {
+  const done = () => (scanned ? { bytes: concat(keep), width, height } : null);
+  while (i + 2 <= b.length) {
     if (b[i] !== 0xff) return null;
     const marker = b[i + 1];
     if (marker === 0xff) {
       i++; // fill byte
       continue;
     }
-    if (marker === 0xda) {
-      // Start of scan: the rest is image data.
-      if (!width) return null;
-      keep.push(b.subarray(i));
-      return { bytes: concat(keep), width, height };
+    if (marker === 0xd9) {
+      keep.push(b.subarray(i, i + 2));
+      return done();
     }
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
       keep.push(b.subarray(i, i + 2));
       i += 2;
       continue;
     }
+    if (i + 4 > b.length) return null;
     const length = (b[i + 2] << 8) | b[i + 3];
     if (length < 2 || i + 2 + length > b.length) return null;
     const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
@@ -74,11 +79,25 @@ function jpeg(b: Uint8Array) {
       width = (b[i + 7] << 8) | b[i + 8];
     }
     const app = marker >= 0xe0 && marker <= 0xef;
-    const kept = !(app && marker !== 0xe0 && marker !== 0xe2 && marker !== 0xee) && marker !== 0xfe;
+    const icc = marker === 0xe2 && ascii(b, i + 4, "ICC_PROFILE");
+    const kept = !(app && marker !== 0xe0 && marker !== 0xee && !icc) && marker !== 0xfe;
     if (kept) keep.push(b.subarray(i, i + 2 + length));
     i += 2 + length;
+    if (marker === 0xda) {
+      // Start of scan: image data up to the next marker. 0xFF is followed there by 0x00 (a stuffed byte) or a restart marker.
+      if (!width) return null;
+      scanned = true;
+      const start = i;
+      while (i + 1 < b.length && !(b[i] === 0xff && b[i + 1] !== 0x00 && b[i + 1] !== 0xff && !(b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7))) i++;
+      if (i + 1 >= b.length) {
+        // No end-of-image marker: the data runs to the end of the file, so nothing follows it.
+        keep.push(b.subarray(start));
+        return done();
+      }
+      keep.push(b.subarray(start, i));
+    }
   }
-  return null;
+  return done();
 }
 
 /** PNG chunks that draw the picture. Text, time and EXIF chunks, and anything unknown, go. */

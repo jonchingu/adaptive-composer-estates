@@ -167,6 +167,9 @@ export function agentRepo(db: D1Database) {
   return {
     get,
 
+    /** Whether a listing was already made with this one-off key. */
+    hasKey: async (key: string) => !!(await db.prepare(`SELECT 1 FROM listings WHERE create_key = ? AND ${OWN}`).bind(key).first()),
+
     async list(): Promise<AgentListing[]> {
       const { results } = await db
         .prepare(`SELECT ${AGENT_COLS} FROM listings WHERE ${OWN} ORDER BY updated_at DESC, created_at DESC, id`)

@@ -62,6 +62,8 @@ export const agent = new Hono<AppEnv>()
   .post("/listings", ...write, async (c) => {
     const { draft, status, photos, key } = createSchema.parse(await c.req.json());
     const store = photosFor(c, photos);
+    // A repeat returns the listing already made, so its photos are not checked again.
+    if (store && photos && !(key && (await agentRepo(c.env.DB).hasKey(key)))) await store.check(null, photos);
     const made = await agentRepo(c.env.DB).create(draft, { status, key });
     if (!made.created) return c.json({ listing: made.listing, draft: made.draft }, 200);
     if (store && photos) {
@@ -97,5 +99,10 @@ export const agent = new Hono<AppEnv>()
     const found = PHOTO_ID.test(id) ? await photosRepo(c.env.DB, c.env.PHOTOS!).find(id) : null;
     const file = found ? await c.env.PHOTOS!.get(photoKey(id)) : null;
     if (!found || !file) throw new HttpError(404, "Not found");
-    return c.body(file.body, 200, { "content-type": found.type, "x-content-type-options": "nosniff" });
+    return c.body(file.body, 200, {
+      "content-type": found.type,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    });
   });

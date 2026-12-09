@@ -30,7 +30,7 @@ function setup(overrides: Partial<Env> = {}) {
     bind: (...next: (string | number | null)[]) => statement(sql, next),
     first: async () => db.query(sql).get(...args) ?? null,
     all: async () => ({ results: db.query(sql).all(...args) }),
-    run: async () => db.query(sql).run(...args),
+    run: async () => ({ meta: db.query(sql).run(...args) }),
   });
   let writes = 0;
   const files = new Map<string, Uint8Array>();
@@ -344,6 +344,43 @@ describe("photo checks", () => {
     const huge = jpeg({ width: 20_000 });
     for (const file of [svg, html, gif, truncated, huge, new Uint8Array()]) expect(cleanPhoto(file)).toBeNull();
   });
+
+  test("a JPEG ends at its end-of-image marker: pictures a phone appends after it, with their own EXIF, go", () => {
+    const main = jpeg({ exif: false });
+    const mpf = bytes("MPF\0", [0, 0, 0, 0]);
+    const icc = bytes("ICC_PROFILE\0", [1, 1, 9, 9]);
+    const file = bytes(
+      [...main.subarray(0, 2)],
+      [0xff, 0xe2, ...be16(2 + icc.length), ...icc],
+      [0xff, 0xe2, ...be16(2 + mpf.length), ...mpf],
+      [...main.subarray(2)],
+      [...jpeg()], // the appended preview, EXIF and GPS included
+    );
+    expect(text(file)).toContain("GPS");
+    const clean = cleanPhoto(file)!.bytes;
+    expect(text(clean)).not.toContain("GPS");
+    expect(text(clean)).not.toContain("MPF");
+    expect(text(clean)).toContain("ICC_PROFILE");
+    expect([...clean.subarray(-2)]).toEqual([0xff, 0xd9]);
+  });
+
+  test("a progressive JPEG keeps every scan, and drops metadata between them", () => {
+    const base = jpeg({ exif: false });
+    const eoi = base.length - 2;
+    const exifBody = bytes("Exif\0\0", GPS);
+    const file = bytes(
+      [...base.subarray(0, eoi)],
+      [0xff, 0xe1, ...be16(2 + exifBody.length), ...exifBody],
+      [0xff, 0xc4, ...be16(2 + 3), 0, 1, 2], // a table before the next scan
+      [0xff, 0xda, ...be16(8), 1, 1, 0, 0, 0x3f, 0], [5, 0xff, 0x00, 6, 0xff, 0xd0, 7],
+      [0xff, 0xd9],
+    );
+    const clean = cleanPhoto(file)!.bytes;
+    expect(text(clean)).not.toContain("GPS");
+    // Both scans and their data, stuffed bytes and restart markers included.
+    expect([...clean.subarray(-12)]).toEqual([0, 0x3f, 0, 5, 0xff, 0x00, 6, 0xff, 0xd0, 7, 0xff, 0xd9]);
+    expect(text(clean)).toContain(text(bytes([1, 2, 3, 4])));
+  });
 });
 
 describe("photo upload", () => {
@@ -387,7 +424,7 @@ describe("photo upload", () => {
   test("caps the photos waiting to be saved", async () => {
     const { call, db } = setup();
     db.run(
-      `INSERT INTO listing_photos (id, type, bytes, width, height, created_at) VALUES ${Array.from({ length: 40 }, (_, i) => `('${i.toString(16).padStart(32, "0")}', 'image/jpeg', 1, 1, 1, ${Date.now()})`).join(", ")}`,
+      `INSERT INTO listing_photos (id, type, bytes, width, height, created_at) VALUES ${Array.from({ length: 100 }, (_, i) => `('${i.toString(16).padStart(32, "0")}', 'image/jpeg', 1, 1, 1, ${Date.now()})`).join(", ")}`,
     );
     expect((await upload(call, jpeg())).status).toBe(409);
   });
@@ -448,6 +485,29 @@ describe("listing photos", () => {
     // Editing the text alone leaves the photos as they are.
     const edited = await call(`/agent/listings/${id}`, { method: "PATCH", body: { draft: { ...draft, price: 650 } } });
     expect((edited.body.listing as AgentListing).photos).toEqual([ids[1], ids[0]]);
+  });
+
+  test("a bad photo id refuses the new listing before it is made, so a retry with the same key still saves the photos", async () => {
+    const { call, ids, db } = await withPhotos(1);
+    const key = "k".repeat(20);
+    const bad = await call("/agent/listings", { method: "POST", body: { draft, photos: [ids[0], "f".repeat(32)], key } });
+    expect(bad.status).toBe(400);
+    expect(db.query("SELECT COUNT(*) AS n FROM listings WHERE sample = 0").get()).toEqual({ n: 0 });
+    const good = await call("/agent/listings", { method: "POST", body: { draft, photos: ids, key } });
+    expect(good.status).toBe(201);
+    expect((good.body.listing as AgentListing).photos).toEqual(ids);
+    // The repeat returns that listing, photos and all.
+    const again = await call("/agent/listings", { method: "POST", body: { draft, photos: ids, key } });
+    expect(again.status).toBe(200);
+    expect((again.body.listing as AgentListing).photos).toEqual(ids);
+  });
+
+  test("the agent's own photo route is never cached or run as a page", async () => {
+    const { call, ids } = await withPhotos(1);
+    const res = await call(`/agent/photos/${ids[0]}`);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
   test("refuses unknown ids, another listing's photos, repeats and more than 10", async () => {
