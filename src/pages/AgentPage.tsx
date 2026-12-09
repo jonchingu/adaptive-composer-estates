@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Eye, EyeOff, LogOut, Pencil, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { EstateTopBar } from "@/components/estate/TopBar";
-import { fetchAgentListings, setListingStatus, UnauthorizedError } from "@/lib/agent/api";
+import { AgentRequestError, fetchAgentListings, setListingStatus, UnauthorizedError } from "@/lib/agent/api";
+import { agentPhotoUrl } from "@/lib/agent/photos";
 import { cleanToken, clearToken, readToken, saveToken } from "@/lib/agent/token";
 import type { AgentListing, AgentListingStatus } from "@/lib/agent/types";
 import { countListings, type Fact, listingFacts, listingFormHref, NONE } from "@/lib/agent/workspace";
@@ -176,6 +177,8 @@ function Workspace({ token, onSignOut, onRefused }: { token: string; onSignOut: 
       toast.success(status === "hidden" ? "已隱藏樓盤" : "樓盤已重新顯示");
     } catch (error) {
       if (error instanceof UnauthorizedError) onRefused();
+      else if (error instanceof AgentRequestError && error.status === 429) toast.error("操作太頻密，請一分鐘後再試。");
+      else if (error instanceof AgentRequestError && error.status === 404) toast.error("搵唔到呢個樓盤，可能已被刪除。");
       else toast.error("更改唔到顯示狀態，請再試一次。");
     } finally {
       busy(id, false);
@@ -210,7 +213,7 @@ function Workspace({ token, onSignOut, onRefused }: { token: string; onSignOut: 
           <ul className="mt-3 space-y-3">
             {load.listings.map((listing) => (
               <li key={listing.id}>
-                <ListingRow listing={listing} saving={saving.has(listing.id)} onStatus={(status) => changeStatus(listing.id, status)} />
+                <ListingRow token={token} listing={listing} saving={saving.has(listing.id)} onStatus={(status) => changeStatus(listing.id, status)} />
               </li>
             ))}
           </ul>
@@ -277,10 +280,12 @@ function Facts({ facts, className, label = "w-[9.5em]" }: { facts: Fact[]; class
 }
 
 function ListingRow({
+  token,
   listing,
   saving,
   onStatus,
 }: {
+  token: string;
   listing: AgentListing;
   saving: boolean;
   onStatus: (status: AgentListingStatus) => void;
@@ -308,11 +313,7 @@ function ListingRow({
       </header>
       <div className="mt-3 flex flex-col gap-3 md:flex-row">
         <div className="md:w-[140px] md:shrink-0">
-          <div
-            aria-hidden
-            className={cn("h-32 rounded-xl md:h-24", hidden && "opacity-40 grayscale")}
-            style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
-          />
+          <Cover token={token} listing={listing} className={cn("h-32 rounded-xl md:h-24", hidden && "opacity-40 grayscale")} />
           <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-1">
             <a href={listingFormHref(listing.id)} className={cn(solidButton, "h-9 text-[13px]")}>
               <Pencil className="size-3.5" aria-hidden />
@@ -343,5 +344,38 @@ function ListingRow({
         </div>
       </div>
     </article>
+  );
+}
+
+/** The listing's cover photo, fetched with the token (a hidden listing's photos aren't public); the colour block without one. */
+function Cover({ token, listing, className }: { token: string; listing: AgentListing; className: string }) {
+  const cover = listing.photos?.[0];
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!cover) return;
+    const ctrl = new AbortController();
+    let made: string | null = null;
+    agentPhotoUrl(token, cover, ctrl.signal)
+      .then((next) => {
+        made = next;
+        setUrl(next);
+      })
+      .catch(() => {});
+    return () => {
+      ctrl.abort();
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [token, cover]);
+  const count = listing.photos?.length ?? 0;
+  return (
+    <div
+      className={cn("relative overflow-hidden", className)}
+      style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
+    >
+      {cover && url && <img src={url} alt="" className="size-full object-cover" />}
+      <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/50 px-1.5 text-[11px] leading-5 text-white">
+        {count ? `${count} 張相片` : "暫無相片"}
+      </span>
+    </div>
   );
 }

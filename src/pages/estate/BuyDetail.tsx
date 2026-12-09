@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Building2, ChevronLeft, Globe, Image, MapPin, Phone } from "lucide-react";
 import { type BuyingView, roomsText, salePsf } from "@/lib/estate/buying";
-import type { Listing } from "@/lib/estate/catalog";
+import { type Listing, photoUrl } from "@/lib/estate/catalog";
 import { cn } from "@/lib/utils";
 
 const CHECKS = [
@@ -316,8 +316,11 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
   );
 }
 
+/** Three tiles, the picked one large. With photos they show the photos; without, colour blocks and 暫無相片. */
 function Gallery({ listing, hero, onPick }: { listing: Listing; hero: number; onPick: (index: number) => void }) {
-  const slots = [hero, (hero + 1) % 3, (hero + 2) % 3];
+  const photos = listing.photos ?? [];
+  const count = Math.max(3, photos.length);
+  const slots = [hero, (hero + 1) % count, (hero + 2) % count];
   return (
     <div className="grid gap-3 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_397px]">
       <PhotoButton listing={listing} index={slots[0]} className="h-[280px] lg:h-[440px]" onClick={() => onPick(slots[0])} />
@@ -327,7 +330,7 @@ function Gallery({ listing, hero, onPick }: { listing: Listing; hero: number; on
           <PhotoButton listing={listing} index={slots[2]} className="h-[160px] lg:h-[214px]" onClick={() => onPick(slots[2])} />
           <p className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-[12px] bg-white p-2 text-[16px] leading-6 font-semibold text-[#1f1f1f] shadow-sm">
             <Image className="size-6" />
-            暫無相片
+            {photos.length ? `共 ${photos.length} 張相片` : "暫無相片"}
           </p>
         </div>
       </div>
@@ -336,14 +339,19 @@ function Gallery({ listing, hero, onPick }: { listing: Listing; hero: number; on
 }
 
 function PhotoButton({ listing, index, className, onClick }: { listing: Listing; index: number; className: string; onClick: () => void }) {
+  const photo = listing.photos?.[index];
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn("w-full overflow-hidden rounded-[20px]", className)}
-      aria-label={`查看圖位 ${index + 1}`}
+      aria-label={photo ? `查看相片 ${index + 1}` : `查看圖位 ${index + 1}`}
     >
-      <span className="block size-full" style={{ background: swatch(listing.hue, index * 28) }} />
+      {photo ? (
+        <img src={photoUrl(photo)} alt={`${listing.name} 相片 ${index + 1}`} className="block size-full object-cover" />
+      ) : (
+        <span className="block size-full" style={{ background: swatch(listing.hue, index * 28) }} />
+      )}
     </button>
   );
 }

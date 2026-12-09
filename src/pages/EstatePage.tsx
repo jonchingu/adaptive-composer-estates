@@ -10,6 +10,7 @@ import {
   filtersFromQuery,
   hasActiveFilters,
   KINDS,
+  photoUrl,
   priceLabel,
   TAGS,
   unitPrice,
@@ -417,6 +418,7 @@ function SearchBar({ query, onClose }: { query: string; onClose: () => void }) {
 
 function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void }) {
   const price = priceLabel(listing);
+  const cover = listing.photos?.[0];
   return (
     <button
       type="button"
@@ -427,6 +429,7 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
         className="relative block h-40"
         style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
       >
+        {cover && <img src={photoUrl(cover)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
         <span className="absolute top-3 left-3 rounded-full bg-black/45 px-2 py-0.5 text-[12px] text-white">{listing.tags[0]}</span>
         {listing.sample && <SampleMark className="absolute top-3 right-3" />}
         {/* 0 means nobody compared it with the market, so nothing is claimed. */}
@@ -438,7 +441,12 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
       </span>
       <span className="block px-3 py-3">
         <span className="flex items-start justify-between gap-3">
-          <span className="text-[16px] font-medium">{listing.name}</span>
+          <span className="min-w-0">
+            <span className="block text-[16px] font-medium break-words">{listing.title || listing.name}</span>
+            {listing.title && listing.title !== listing.name && (
+              <span className="block text-[12px] text-[#6d6962]">{listing.name}</span>
+            )}
+          </span>
           <span className="shrink-0 text-right">
             <span className="mr-1 text-[11px] text-[#6d6962]">{price.mark}</span>
             <span className="text-[16px] font-semibold">{price.amount}</span>
@@ -504,11 +512,8 @@ function Detail({ listing, onClose }: { listing: Listing; onClose: () => void })
             <X className="size-4" />
           </button>
         </div>
-        <div
-          className="mt-4 h-48 rounded-2xl"
-          style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
-        />
-        <h2 className="mt-5 text-[28px] leading-9 font-semibold">{listing.name}</h2>
+        <DrawerPhotos listing={listing} />
+        <h2 className="mt-5 text-[28px] leading-9 font-semibold break-words">{listing.title || listing.name}</h2>
         {listing.sample && <SampleMark className="mt-2" />}
         <p className="mt-1 text-[14px] text-[#6d6962]">
           {listing.address} · 最後更新於 {listing.updated}
@@ -537,6 +542,43 @@ function Detail({ listing, onClose }: { listing: Listing; onClose: () => void })
           {sale ? " · 自住 / 投資" : listing.sample ? " · 月租已包差餉" : ""}
         </p>
       </article>
+    </div>
+  );
+}
+
+/** The drawer's photo: the cover large, the rest in a row to pick from. The colour block without photos. */
+function DrawerPhotos({ listing }: { listing: Listing }) {
+  const photos = listing.photos ?? [];
+  const [shown, setShown] = useState(0);
+  const current = photos[shown] ?? photos[0];
+  return (
+    <div className="mt-4">
+      <div
+        className="relative h-48 overflow-hidden rounded-2xl sm:h-64"
+        style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
+      >
+        {current ? (
+          <img src={photoUrl(current)} alt={`${listing.name} 相片 ${shown + 1}`} className="size-full object-cover" />
+        ) : (
+          <span className="absolute right-3 bottom-3 rounded-full bg-white px-2 py-1 text-[12px] text-[#1f1f1f]">暫無相片</span>
+        )}
+      </div>
+      {photos.length > 1 && (
+        <div className="mt-2 flex gap-2 overflow-x-auto">
+          {photos.map((id, index) => (
+            <button
+              key={id}
+              type="button"
+              aria-label={`查看相片 ${index + 1}`}
+              aria-pressed={index === shown}
+              onClick={() => setShown(index)}
+              className={cn("h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2", index === shown ? "border-[#48020c]" : "border-transparent")}
+            >
+              <img src={photoUrl(id)} alt="" loading="lazy" className="size-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

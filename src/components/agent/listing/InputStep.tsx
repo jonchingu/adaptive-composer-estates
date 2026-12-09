@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { ImageOff } from "lucide-react";
 import type { Deal } from "@/lib/estate/catalog";
 import { ANGLES } from "@/lib/agent/draft";
 import type { Fields } from "@/lib/agent/form";
@@ -35,7 +34,18 @@ const MANUAL: { key: keyof InputValue["typed"]; label: string; placeholder: stri
 const EXAMPLE = "太古城高山台三房兩廁，實用 685 呎，業主叫 1280 萬，向東南，內園景，近港鐵站，約睇方便。";
 
 /** Step 1: paste the message, or fill the basics. */
-export function InputStep({ value, onChange, onSubmit }: { value: InputValue; onChange: (v: InputValue) => void; onSubmit: () => void }) {
+export function InputStep({
+  value,
+  photos,
+  onChange,
+  onSubmit,
+}: {
+  value: InputValue;
+  /** The photo picker; its state lives in the page, so the photos stay through both steps. */
+  photos: React.ReactNode;
+  onChange: (v: InputValue) => void;
+  onSubmit: () => void;
+}) {
   const [tried, setTried] = useState(false);
   const patch = (next: Partial<InputValue>) => onChange({ ...value, ...next });
   const manual = value.mode === "manual";
@@ -107,13 +117,7 @@ export function InputStep({ value, onChange, onSubmit }: { value: InputValue; on
         </Field>
       )}
 
-      <div>
-        <p className="mb-1.5 text-[13px] font-medium">相片 / 影片</p>
-        <p className="flex items-center justify-center gap-2 rounded-[12px] border border-dashed border-[#d9d6d3] px-3 py-6 text-center text-[12px] leading-5 text-[#8a8680]">
-          <ImageOff className="size-4 shrink-0" />
-          暫未支援上載，樓盤會以色塊顯示。
-        </p>
-      </div>
+      {photos}
 
       <fieldset>
         <legend className="mb-1.5 text-[13px] font-medium">文案角度</legend>

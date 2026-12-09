@@ -6,6 +6,7 @@ import type { AgentListing } from "@/lib/agent/types";
 import type { Env } from "./env";
 import { cleanPhoto, sniff } from "./photos/image";
 import { photosRepo } from "./photos/repo";
+import { summaryOf } from "./agent/repo";
 import "./test-glob";
 
 const { app } = await import("./app");
@@ -472,5 +473,13 @@ describe("listing photos", () => {
     db.run("UPDATE listing_photos SET listing_id = NULL WHERE listing_id = ?", [id]);
     expect(await photosRepo(env.DB, env.PHOTOS!).sweep(later)).toBe(1);
     expect(files.size).toBe(0);
+  });
+});
+
+describe("public summary", () => {
+  test("each copy line ends as a sentence instead of running on", () => {
+    expect(summaryOf("大角咀港灣豪庭放盤。\n- 樓層：高層\n- 景觀／座向：內園景\n資料由代理提供。")).toBe(
+      "大角咀港灣豪庭放盤。樓層：高層。景觀／座向：內園景。資料由代理提供。",
+    );
   });
 });

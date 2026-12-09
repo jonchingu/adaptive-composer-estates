@@ -291,3 +291,25 @@ describe("sale or rent left unsaid", () => {
     expect(readInput("太古城叫價 1280萬", {}, null).fields.deal).toBe("sale");
   });
 });
+
+describe("place and building names", () => {
+  test("a place in front of the estate is the area, not part of the name", () => {
+    expect(parseListingText("馬鞍山新港城兩房一廁，實用 450 呎，叫價 520萬")).toMatchObject({ estate: "新港城", area: "馬鞍山", district: "沙田" });
+    expect(parseListingText("將軍澳 新都城 三房兩廁，實用 700 呎，叫價 900萬")).toMatchObject({ estate: "新都城", area: "將軍澳", district: null });
+    // A short rest is the name itself.
+    expect(parseListingText("大埔中心 兩房 叫價 500萬").estate).toBe("大埔中心");
+    expect(parseListingText("太古城高山台三房").estate).toBe("太古城");
+  });
+
+  test("a street with a building type is left for the agent", () => {
+    const facts = parseListingText("大埔道 唐樓 兩房，實用 400 呎，叫價 400萬");
+    expect(facts).toMatchObject({ estate: "", block: "", district: null, kind: "唐樓" });
+    expect(facts.warnings).toContain("「大埔道」似是街道，請填寫大廈名稱。");
+  });
+
+  test("the copy does not repeat the area", () => {
+    const { fields, picks } = readInput("新港城兩房，實用 450 呎，叫價 520萬", {}, null);
+    const copy = templateWriter.copy({ fields: { ...fields, estate: "馬鞍山新港城", area: "馬鞍山" }, picks, angles: [] }, "zh");
+    expect(copy).toStartWith("馬鞍山新港城放盤");
+  });
+});

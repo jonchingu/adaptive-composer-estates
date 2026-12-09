@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { EMPTY_INPUT, InputStep, type InputValue } from "@/components/agent/listing/InputStep";
+import { PhotoPicker } from "@/components/agent/listing/PhotoPicker";
+import { usePhotos } from "@/components/agent/listing/usePhotos";
 import { type Review, ReviewStep } from "@/components/agent/listing/ReviewStep";
 import { TokenGate } from "@/components/agent/listing/TokenGate";
 import { EstateTopBar } from "@/components/estate/TopBar";
 import type { ListingDraft } from "@/lib/agent/draft";
 import { fromDraft, readInput } from "@/lib/agent/form";
 import { agentApi, AgentApiError, savedToken, saveToken } from "@/lib/agent/listing-api";
+import { newKey } from "@/lib/agent/photos";
 import type { AgentListingStatus } from "@/lib/agent/types";
 import { templateWriter } from "@/lib/agent/write";
 
@@ -55,6 +58,9 @@ export function AgentNewPage() {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // One per page: a repeated publish (double tap, retry after a lost reply) returns the same listing.
+  const [createKey] = useState(newKey);
+  const photos = usePhotos(token);
 
   useEffect(() => {
     document.title = `${id ? "編輯樓盤" : "極速登盤"} · One Say`;
@@ -81,6 +87,7 @@ export function AgentNewPage() {
       .then(({ listing, draft }) => {
         setReview(reviewOfDraft(draft));
         setListingStatus(listing.status);
+        photos.load(listing.photos ?? []);
         setLoaded({ status: "ok" });
       })
       .catch((err: unknown) => {
@@ -92,6 +99,8 @@ export function AgentNewPage() {
         } else setLoaded({ status: "error", message: err instanceof AgentApiError ? err.message : "連線失敗。" });
       });
     return () => ctrl.abort();
+    // photos.load only changes with the token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsListing, token, id, attempt]);
 
   const send = async (request: () => Promise<unknown>, done: () => void) => {
@@ -110,7 +119,16 @@ export function AgentNewPage() {
   const toWorkspace = () => window.location.assign("/agent");
 
   const publish = (draft: ListingDraft) =>
-    send(() => (id ? agentApi.update(token, id, { draft }) : agentApi.create(token, draft)), toWorkspace);
+    send(
+      () =>
+        id
+          ? agentApi.update(token, id, { draft, photos: photos.ids })
+          : agentApi.create(token, { draft, photos: photos.ids, key: createKey }),
+      toWorkspace,
+    );
+
+  const picker = <PhotoPicker photos={photos.photos} onAdd={(files) => photos.add(files, () => signOut(true))} onRemove={photos.remove} onMove={photos.move} />;
+  const photoState = photos.uploading ? "uploading" : photos.failed ? "failed" : "ready";
 
   const toggleHidden = () => {
     const status: AgentListingStatus = listingStatus === "published" ? "hidden" : "published";
@@ -162,6 +180,9 @@ export function AgentNewPage() {
           <div className={token ? undefined : "hidden"}>
             {review ? (
               <ReviewStep
+                photos={picker}
+                photoState={photoState}
+                cover={photos.photos.find((p) => p.state === "ready")?.url ?? null}
                 value={review}
                 onChange={setReview}
                 editing={!!id}
@@ -172,6 +193,7 @@ export function AgentNewPage() {
               />
             ) : !id ? (
               <InputStep
+                photos={picker}
                 value={input}
                 onChange={setInput}
                 onSubmit={() => {

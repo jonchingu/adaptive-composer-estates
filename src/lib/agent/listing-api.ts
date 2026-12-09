@@ -38,6 +38,7 @@ export class AgentApiError extends Error {
 const MESSAGES: Record<number, string> = {
   401: "代理密碼不正確。",
   404: "找不到這個樓盤。",
+  400: "內容未能接受，請檢查後再試。",
   413: "內容太長。",
   429: "操作太頻密，請一分鐘後再試。",
   503: "代理功能暫時未開放。",
@@ -65,7 +66,9 @@ export const agentApi = {
   /** Cheapest way to find out whether the token works. */
   check: (token: string) => call<unknown>(token, ""),
   load: (token: string, id: string, signal?: AbortSignal) => call<AgentListingResponse>(token, `/${encodeURIComponent(id)}`, { signal }),
-  create: (token: string, draft: ListingDraft) => call<AgentListingResponse>(token, "", { method: "POST", body: { draft } }),
-  update: (token: string, id: string, body: { draft?: ListingDraft; status?: AgentListing["status"] }) =>
+  /** `key` is this page's one-off key: sending the same one again returns the listing already made. */
+  create: (token: string, body: { draft: ListingDraft; photos: string[]; key: string }) =>
+    call<AgentListingResponse>(token, "", { method: "POST", body }),
+  update: (token: string, id: string, body: { draft?: ListingDraft; status?: AgentListing["status"]; photos?: string[] }) =>
     call<AgentListingResponse>(token, `/${encodeURIComponent(id)}`, { method: "PATCH", body }),
 };

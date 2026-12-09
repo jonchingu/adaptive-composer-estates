@@ -40,6 +40,9 @@ const TEXT_FIELDS: { key: "estate" | "block" | "price" | "sqft" | "layout" | "vi
 
 /** Step 2: correct what was read, pick a title and copy, preview, publish. */
 export function ReviewStep({
+  photos,
+  photoState,
+  cover,
   value,
   onChange,
   editing,
@@ -48,6 +51,11 @@ export function ReviewStep({
   onBack,
   onPublish,
 }: {
+  photos: React.ReactNode;
+  /** Publishing waits while a photo uploads, and while a failed one is still in the list. */
+  photoState: "ready" | "uploading" | "failed";
+  /** The cover photo's URL, for the preview. */
+  cover: string | null;
   value: Review;
   onChange: (v: Review) => void;
   editing: boolean;
@@ -329,9 +337,11 @@ export function ReviewStep({
           <p className="mt-1 text-[12px] text-[#70757a]">公開頁面顯示中文版本。</p>
         </div>
 
+        {photos}
+
         <div>
           <p className="mb-2 text-[13px] font-medium">樓盤預覽</p>
-          <PreviewCard listing={preview} title={published} />
+          <PreviewCard listing={preview} title={published} cover={cover} />
         </div>
 
         {error && (
@@ -339,10 +349,11 @@ export function ReviewStep({
             {error}
           </p>
         )}
-        <PrimaryButton disabled={!draft || busy} onClick={() => draft && onPublish(draft)}>
-          {busy ? "處理中…" : editing ? "儲存更改" : "立即登盤"}
+        <PrimaryButton disabled={!draft || busy || photoState !== "ready"} onClick={() => draft && onPublish(draft)}>
+          {busy ? "處理中…" : photoState === "uploading" ? "相片上載中…" : editing ? "儲存更改" : "立即登盤"}
         </PrimaryButton>
         {!draft && <p className="text-[12px] text-[#70757a]">請先處理紅色項目，並確保標題及中文文案不是空白。</p>}
+        {photoState === "failed" && <p className="text-[12px] text-[#b3261e]">有相片上載失敗，請移除後再登盤。</p>}
       </section>
     </div>
   );

@@ -1,7 +1,7 @@
 import { priceLabel, unitPrice, type Listing } from "@/lib/estate/catalog";
 
-/** How the listing will look on /estate: the colour placeholder stands in for photos. */
-export function PreviewCard({ listing, title }: { listing: Listing; title: string }) {
+/** How the listing will look on /estate: the cover photo, or the colour placeholder without one. */
+export function PreviewCard({ listing, title, cover = null }: { listing: Listing; title: string; cover?: string | null }) {
   const price = listing.price ? priceLabel(listing) : { mark: "", amount: "未填價格" };
   return (
     <div className="max-w-[360px] overflow-hidden rounded-[18px] border border-[#eceae6] bg-white">
@@ -9,7 +9,11 @@ export function PreviewCard({ listing, title }: { listing: Listing; title: strin
         className="relative h-40"
         style={{ background: `linear-gradient(145deg, hsl(${listing.hue} 42% 28%), hsl(${listing.hue} 30% 62%))` }}
       >
-        <span className="absolute top-3 left-3 rounded-full bg-black/45 px-2 py-0.5 text-[12px] text-white">暫無相片</span>
+        {cover ? (
+          <img src={cover} alt="" className="absolute inset-0 size-full object-cover" />
+        ) : (
+          <span className="absolute top-3 left-3 rounded-full bg-black/45 px-2 py-0.5 text-[12px] text-white">暫無相片</span>
+        )}
         <span className="absolute right-3 bottom-3 left-3 truncate text-[18px] font-semibold text-white drop-shadow">
           {listing.name || "屋苑名稱"}
         </span>

@@ -5,6 +5,16 @@ import type { AgentListing, AgentListingStatus, AgentListingsResponse } from "./
 /** The API refused the token (401): ask for it again. */
 export class UnauthorizedError extends Error {}
 
+/** Any other refusal, with its status so the page can say what went wrong. */
+export class AgentRequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 async function call(path: string, token: string, init: RequestInit = {}): Promise<Response> {
   const res = await fetch(path, {
     ...init,
@@ -12,7 +22,7 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
     cache: "no-store",
   });
   if (res.status === 401) throw new UnauthorizedError();
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  if (!res.ok) throw new AgentRequestError(res.status, `${path}: ${res.status}`);
   return res;
 }
 
