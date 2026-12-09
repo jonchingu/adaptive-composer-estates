@@ -143,6 +143,18 @@ describe("agent listings", () => {
     expect(JSON.stringify(detail.body)).not.toContain('"angles"');
   });
 
+  test("the sale page shows only the rooms given and no made-up expiry date", async () => {
+    const { call } = setup();
+    const { id } = (await call("/agent/listings", { method: "POST", body: { draft: { ...draft, halls: null } } })).body.listing as AgentListing;
+    const buying = (await call(`/listings/${id}`, { token: null })).body.buying as { halls: number | null; expiresOn: string | null };
+    expect(buying.halls).toBeNull();
+    expect(buying.expiresOn).toBeNull();
+    // The demo rows keep theirs.
+    const demo = (await call("/listings/harbour-plaza", { token: null })).body.buying as { halls: number | null; expiresOn: string | null };
+    expect(demo.halls).toBe(1);
+    expect(demo.expiresOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
   test("hiding removes it from the public list and detail, and showing brings it back", async () => {
     const { call } = setup();
     const { id } = (await call("/agent/listings", { method: "POST", body: { draft } })).body.listing as AgentListing;

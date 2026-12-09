@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Building2, ChevronLeft, Globe, Image, MapPin, Phone } from "lucide-react";
-import { type BuyingView, salePsf } from "@/lib/estate/buying";
+import { type BuyingView, roomsText, salePsf } from "@/lib/estate/buying";
 import type { Listing } from "@/lib/estate/catalog";
 import { cn } from "@/lib/utils";
 
@@ -120,7 +120,7 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
             <h2 className="text-[24px] leading-8 font-semibold text-[#3c4043]">詳情</h2>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               <Fact label="實用面積" value={`${listing.sqft.toLocaleString("en-HK")} 呎`} hint={`約 $${psf.toLocaleString("en-HK")}/呎`} />
-              <Fact label="間隔" value={`${listing.beds} 房，${view.halls}廳`} hint="自住 / 投資" />
+              <Fact label="間隔" value={roomsText(listing.beds, view.halls)} hint="自住 / 投資" />
               <Fact label="樓層" value={view.floorBand} hint={view.floorNo || listing.kind} />
               <Fact label="小學校網" value={view.primaryNet} hint="查看校網" />
               <Fact label="中學校網" value={view.secondaryNet} hint="查看校網" />
@@ -302,7 +302,7 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
             <dl className="mt-3 space-y-2 text-[16px] leading-6 text-[#3c4043]">
               <Row k="樓盤編號：" v={view.code} />
               <Row k="刊登/續期日：" v={view.listedOn} />
-              <Row k="放盤到期日：" v={view.expiresOn} />
+              {view.expiresOn && <Row k="放盤到期日：" v={view.expiresOn} />}
               <Row k="記錄更新：" v={view.updatedAgo} />
             </dl>
           </div>

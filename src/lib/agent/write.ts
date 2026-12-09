@@ -246,7 +246,7 @@ export function checks(brief: Brief, warnings: string[] = []): Check[] {
 
   note(!!fields.estate, "請核對屋苑及座數名稱。");
   note(!fields.floor.trim(), "未提供樓層／單位，發布後會顯示「未提供」，可先補填。");
-  note(fields.deal === "sale" && f.halls === null, "未提供廳數，買盤頁會顯示 1 廳，如不符請在「間隔」寫明。");
+  note(fields.deal === "sale" && f.halls === null, "未提供廳數，買盤頁只會顯示房數，可在「間隔」補上廳數。");
   note(f.has("近地鐵站"), "「近地鐵站」可保留，但不會自動寫步行分鐘。");
   note(f.has("名校網"), "只會寫「名校網」字眼，沒有校網資料來源，不會填校網編號。");
   note(!f.has("名校網"), "沒有校網資料來源，文案不會生成校網字眼。");

@@ -40,7 +40,8 @@ export type BuyingView = {
   unit: string;
   area: string;
   code: string;
-  halls: number;
+  /** Living/dining rooms; null when nobody said, so the page shows the bedrooms alone. */
+  halls: number | null;
   floorBand: string;
   floorNo: string;
   primaryNet: string;
@@ -49,7 +50,8 @@ export type BuyingView = {
   agent: string;
   agentPlace: string;
   listedOn: string;
-  expiresOn: string;
+  /** Demo rows only: a real listing has no expiry date to show. */
+  expiresOn: string | null;
   updatedAgo: string;
   chips: BuyingChip[];
   intro: string;
@@ -86,7 +88,8 @@ export function buyingView(
   const net = listing.schoolNet ?? NETS[listing.district];
   const base = {
     area,
-    halls: 1,
+    // The demo rows keep their made-up figures; a real listing shows only what the agent gave.
+    halls: listing.sample ? 1 : null,
     floorBand: band,
     floorNo: no,
     primaryNet: net,
@@ -96,7 +99,7 @@ export function buyingView(
     agent: `示例代理（${listing.district}）`,
     agentPlace: `${listing.district} · 代理盤`,
     listedOn: listing.updated,
-    expiresOn: addDays(listing.updated, 30),
+    expiresOn: listing.sample ? addDays(listing.updated, 30) : null,
     updatedAgo: daysAgo(listing.updated, now),
     chips: defaultChips(listing, area),
     intro: defaultIntro(listing, area),
@@ -171,6 +174,12 @@ function defaultProfile(listing: Listing, area: string): { label: string; value:
     { label: "寵物政策", value: "待核實" },
     { label: "管理費 / 差餉", value: "待核實" },
   ];
+}
+
+/** 2 房，1廳 · 開放式 · 3 房: only the rooms that were given. */
+export function roomsText(beds: number, halls: number | null): string {
+  const rooms = beds === 0 ? "開放式" : `${beds} 房`;
+  return halls === null ? rooms : `${rooms}，${halls}廳`;
 }
 
 function splitFloor(floor: string): { band: string; no: string } {
