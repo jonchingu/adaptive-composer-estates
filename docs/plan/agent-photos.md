@@ -10,7 +10,7 @@ outcome:
 
 # Quick-listing fixes and listing photos (R2)
 
-Status: built on branch `feat/agent-photos` (5 local commits on `integrate/agent-pages`). Not pushed, merged or deployed. The R2 bucket `onesay-photos` exists (APAC, no public r2.dev URL). A new AGENT_TOKEN is still needed.
+Status: built on branch `feat/agent-photos` (local commits on `integrate/agent-pages`). Not pushed, merged or deployed. The R2 bucket `onesay-photos` exists (APAC, no public r2.dev URL). A new AGENT_TOKEN is still needed.
 
 ## Retest checklist, 2026-12-09
 
@@ -72,6 +72,14 @@ Sign in with the local test token. For each message below, paste it, choose noth
 - [ ] Hide or show quickly more than 30 times in a minute: "操作太頻密，請一分鐘後再試。" shows, not a generic error.
 - [ ] `/agent` lists only the agent's own listings: no demo (示例) rows, and the counts match.
 
+**Deleting (/agent, slide to confirm), at desktop and phone width**
+
+- [ ] 刪除樓盤 opens a dialog with the listing's title, id, photo count and "永久刪除，無法復原". It suggests 隱藏樓盤 for taking a listing down only for a while.
+- [ ] Drag the handle halfway and let go: it springs back and nothing is deleted. Tapping the track does nothing.
+- [ ] Keyboard: Tab to the handle, then ArrowRight steps it along. Escape (or 取消) closes the dialog with nothing deleted.
+- [ ] Slide to the end: "刪除中…", then the row is gone, 已刪除樓盤 shows and the counts update. The listing's `/estate` card and sale or rent page are gone, and its photos are 404 on both photo routes.
+- [ ] Stop the Worker and slide to delete: an error toast shows, the handle goes back to the start and the row stays.
+
 ### 4. API checks with curl (local Worker)
 
 Read the token into a shell variable without echoing it, e.g. `T=$(grep '^AGENT_TOKEN=' .dev.vars | cut -d= -f2-)`. Never `echo $T`.
@@ -85,6 +93,7 @@ Read the token into a shell variable without echoing it, e.g. `T=$(grep '^AGENT_
 - [ ] `POST /api/agent/listings` with a made-up photo id and a `key` → 400, and **no** listing is created. Repeat with good ids and the same key → 201 with the photos. Repeat again → 200, the same listing, photos included.
 - [ ] A published photo: 200, `content-type` image/…, `cache-control: public, max-age=86400`, `x-content-type-options: nosniff`, `content-security-policy: default-src 'none'; sandbox`. With `If-None-Match: "<id>"` → 304.
 - [ ] `/api/agent/photos/<id>` sends `cache-control: no-store` and the same CSP.
+- [ ] `DELETE /api/agent/listings/<id>` with no token → 401. On a demo row's id → 404, and the row is still there. On the agent's listing → 204. Then `GET` on it → 404, its photos are 404 on both routes, and `.wrangler/state/v3/r2/onesay-photos/blobs` has fewer files. Deleting it again → 404.
 - [ ] `/api/photos/../x`, an uppercase id, and a 32-char non-hex id → 404.
 
 ### 5. Clean up the local run
@@ -112,7 +121,7 @@ Read the token into a shell variable without echoing it, e.g. `T=$(grep '^AGENT_
 - [ ] `https://<live site>/api/listings` → 200, and `/api/agent/listings` without a token → 401, both through the Vercel proxy.
 - [ ] `/api/photos/<random 32 hex>` → 404.
 - [ ] **Body size through the proxy:** upload one ~2.9 MB PNG to `/api/agent/photos` on the live site with the new token → 201, not 413 from Vercel. This settles the open question about Vercel's limit on external rewrites.
-- [ ] One real round trip, kept out of public view: create a listing with `status: "hidden"` and one generated test photo. The photo shows in `/agent` and is 404 publicly. There is no delete endpoint, so the hidden test listing stays; give it an obvious title like `測試 — 請勿公開`.
+- [ ] One real round trip, kept out of public view: create a listing with `status: "hidden"` and one generated test photo. The photo shows in `/agent` and is 404 publicly. Then delete it from `/agent` with the slider. It's gone from the list, and its photo is 404 on the agent route too.
 - [ ] The next day, the cron has swept any unsaved test uploads: `listing_photos` has no unattached rows older than a day (`wrangler d1 execute estates --remote -c wrangler.d1.jsonc --command "SELECT COUNT(*) FROM listing_photos WHERE listing_id IS NULL"`).
 
 ## Decisions
@@ -120,3 +129,4 @@ Read the token into a shell variable without echoing it, e.g. `T=$(grep '^AGENT_
 - 2026-12-09: Photos are served only through the Worker (`/api/photos/:id`), never from a public bucket, so hiding a listing stops them at once at the Worker. Browsers may cache them for a day.
 - 2026-12-09: The server caps uploads at 3 MB. The browser resizes photos to a JPEG of at most 1600px first.
 - 2026-12-09: Unsaved uploads are capped at 100 and swept after a day by the daily cron.
+- 2026-12-09: Added `DELETE /api/agent/listings/:id`. It deletes the photo files, then their rows, then the listing, and can't be undone. Demo rows can't be deleted. In `/agent` the delete sits behind a slide-to-confirm dialog.

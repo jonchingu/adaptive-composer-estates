@@ -200,6 +200,12 @@ export function agentRepo(db: D1Database) {
       return { ...(await get(id))!, created: true };
     },
 
+    /** False when there is no such listing (or it is a demo row). Delete its photos first. */
+    async remove(id: string) {
+      const { meta } = await db.prepare(`DELETE FROM listings WHERE id = ? AND ${OWN}`).bind(id).run();
+      return meta.changes > 0;
+    },
+
     /** Null when there is no such listing. */
     async update(id: string, change: { draft?: ListingDraft; status?: AgentListingStatus }, now = Date.now()) {
       if (!(await row(id))) return null;

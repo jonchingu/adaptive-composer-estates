@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, LogOut, Pencil, Zap } from "lucide-react";
+import { Eye, EyeOff, LogOut, Pencil, Trash2, Zap } from "lucide-react";
 import { toast } from "sonner";
+import { SlideToConfirm } from "@/components/agent/SlideToConfirm";
 import { EstateTopBar } from "@/components/estate/TopBar";
-import { AgentRequestError, fetchAgentListings, setListingStatus, UnauthorizedError } from "@/lib/agent/api";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { AgentRequestError, deleteListing, fetchAgentListings, setListingStatus, UnauthorizedError } from "@/lib/agent/api";
 import { agentPhotoUrl } from "@/lib/agent/photos";
 import { cleanToken, clearToken, readToken, saveToken } from "@/lib/agent/token";
 import type { AgentListing, AgentListingStatus } from "@/lib/agent/types";
@@ -139,6 +141,11 @@ function Workspace({ token, onSignOut, onRefused }: { token: string; onSignOut: 
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  // The listing whose delete is being confirmed.
+  const [doomed, setDoomed] = useState<AgentListing | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  // A new slider after a failed delete, so it starts again from the left.
+  const [slideKey, setSlideKey] = useState(0);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -185,6 +192,29 @@ function Workspace({ token, onSignOut, onRefused }: { token: string; onSignOut: 
     }
   };
 
+  const remove = async (listing: AgentListing) => {
+    setDeleting(true);
+    try {
+      await deleteListing(token, listing.id);
+      setLoad((current) => (current.status === "ok" ? { status: "ok", listings: current.listings.filter((l) => l.id !== listing.id) } : current));
+      setDoomed(null);
+      toast.success("已刪除樓盤");
+    } catch (error) {
+      if (error instanceof UnauthorizedError) return onRefused();
+      if (error instanceof AgentRequestError && error.status === 404) {
+        // Already gone: drop it from the list too.
+        setLoad((current) => (current.status === "ok" ? { status: "ok", listings: current.listings.filter((l) => l.id !== listing.id) } : current));
+        setDoomed(null);
+        toast.error("搵唔到呢個樓盤，可能已被刪除。");
+      } else {
+        toast.error(error instanceof AgentRequestError && error.status === 429 ? "操作太頻密，請一分鐘後再試。" : "刪除唔到樓盤，請再試一次。");
+        setSlideKey((n) => n + 1);
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <>
       <Profile listings={load.status === "ok" ? load.listings : null} onSignOut={onSignOut} />
@@ -213,13 +243,69 @@ function Workspace({ token, onSignOut, onRefused }: { token: string; onSignOut: 
           <ul className="mt-3 space-y-3">
             {load.listings.map((listing) => (
               <li key={listing.id}>
-                <ListingRow token={token} listing={listing} saving={saving.has(listing.id)} onStatus={(status) => changeStatus(listing.id, status)} />
+                <ListingRow
+                  token={token}
+                  listing={listing}
+                  saving={saving.has(listing.id)}
+                  onStatus={(status) => changeStatus(listing.id, status)}
+                  onDelete={() => setDoomed(listing)}
+                />
               </li>
             ))}
           </ul>
         )}
       </Card>
+      <ConfirmDelete
+        listing={doomed}
+        busy={deleting}
+        slideKey={slideKey}
+        onCancel={() => setDoomed(null)}
+        onConfirm={() => doomed && remove(doomed)}
+      />
     </>
+  );
+}
+
+/** Slide to confirm before a listing and its photos are deleted for good. */
+function ConfirmDelete({
+  listing,
+  busy,
+  slideKey,
+  onCancel,
+  onConfirm,
+}: {
+  listing: AgentListing | null;
+  busy: boolean;
+  slideKey: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  // Kept while the dialog closes, so its text doesn't blank out.
+  const [shown, setShown] = useState(listing);
+  if (listing && listing !== shown) setShown(listing);
+  const photos = shown?.photos?.length ?? 0;
+  return (
+    <Dialog open={!!listing} onOpenChange={(open) => !open && !busy && onCancel()}>
+      <DialogContent showCloseButton={false} className="gap-4 bg-white text-[#2a2523] sm:max-w-[420px]" onInteractOutside={(e) => busy && e.preventDefault()}>
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#f6e4e2] text-[#b3261e]">
+            <Trash2 className="size-5" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <DialogTitle className="text-[18px] font-semibold text-[#2a2523]">刪除樓盤？</DialogTitle>
+            <p className="mt-1 text-[14px] font-medium break-words">{shown?.title || shown?.name}</p>
+            <p className="text-[12px] break-all text-[#6d6962]">樓盤編號：{shown?.id}</p>
+          </div>
+        </div>
+        <DialogDescription className="text-[14px] leading-6 text-[#4a4541]">
+          樓盤{photos ? `及 ${photos} 張相片` : ""}會<strong className="text-[#b3261e]">永久刪除，無法復原</strong>。只想暫時下架，請改用「隱藏樓盤」。
+        </DialogDescription>
+        <SlideToConfirm key={slideKey} label="向右滑動以刪除" busyLabel="刪除中…" busy={busy} onConfirm={onConfirm} />
+        <button type="button" disabled={busy} onClick={onCancel} className={cn(outlineButton, "w-full")}>
+          取消
+        </button>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -284,11 +370,13 @@ function ListingRow({
   listing,
   saving,
   onStatus,
+  onDelete,
 }: {
   token: string;
   listing: AgentListing;
   saving: boolean;
   onStatus: (status: AgentListingStatus) => void;
+  onDelete: () => void;
 }) {
   const facts = listingFacts(listing);
   const hidden = listing.status === "hidden";
@@ -327,6 +415,15 @@ function ListingRow({
             >
               {hidden ? <Eye className="size-3.5" aria-hidden /> : <EyeOff className="size-3.5" aria-hidden />}
               {saving ? "儲存中…" : hidden ? "顯示樓盤" : "隱藏樓盤"}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onDelete}
+              className="col-span-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-xl text-[13px] font-medium text-[#b3261e] hover:bg-[#f6e4e2] disabled:opacity-50 md:col-span-1"
+            >
+              <Trash2 className="size-3.5" aria-hidden />
+              刪除樓盤
             </button>
           </div>
         </div>

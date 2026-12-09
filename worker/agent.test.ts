@@ -536,6 +536,46 @@ describe("listing photos", () => {
   });
 });
 
+describe("deleting a listing", () => {
+  test("removes the listing, its photos' rows and files, and its public page", async () => {
+    const t = setup();
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) ids.push(((await t.call("/agent/photos", { method: "POST", body: jpeg(), type: "image/jpeg" })).body.photo as { id: string }).id);
+    const { id } = (await t.call("/agent/listings", { method: "POST", body: { draft, photos: ids } })).body.listing as AgentListing;
+    const { id: other } = (await t.call("/agent/listings", { method: "POST", body: { draft } })).body.listing as AgentListing;
+
+    const res = await t.call(`/agent/listings/${id}`, { method: "DELETE" });
+    expect(res.status).toBe(204);
+    expect(t.files.size).toBe(0);
+    expect(t.db.query("SELECT COUNT(*) AS n FROM listing_photos").get()).toEqual({ n: 0 });
+    expect((await t.call(`/agent/listings/${id}`)).status).toBe(404);
+    expect((await t.call(`/listings/${id}`, { token: null })).status).toBe(404);
+    expect((await t.call(`/photos/${ids[0]}`, { token: null })).status).toBe(404);
+    expect(((await t.call("/agent/listings")).body.listings as AgentListing[]).map((l) => l.id)).toEqual([other]);
+    // A second delete finds nothing.
+    expect((await t.call(`/agent/listings/${id}`, { method: "DELETE" })).status).toBe(404);
+  });
+
+  test("needs the token, leaves demo rows alone and counts against the write limit", async () => {
+    const t = setup();
+    const { id } = (await t.call("/agent/listings", { method: "POST", body: { draft } })).body.listing as AgentListing;
+    expect((await t.call(`/agent/listings/${id}`, { method: "DELETE", token: null })).status).toBe(401);
+    expect((await t.call(`/agent/listings/${id}`, { method: "DELETE", token: "wrong" })).status).toBe(401);
+    const demo = t.db.query("SELECT id FROM listings WHERE sample = 1 LIMIT 1").get() as { id: string };
+    expect((await t.call(`/agent/listings/${demo.id}`, { method: "DELETE" })).status).toBe(404);
+    expect(t.db.query("SELECT COUNT(*) AS n FROM listings WHERE id = ?").get(demo.id)).toEqual({ n: 1 });
+    for (let i = 0; i < 40; i++) await t.call("/agent/listings/nope", { method: "DELETE" });
+    expect((await t.call(`/agent/listings/${id}`, { method: "DELETE" })).status).toBe(429);
+    expect((await t.call(`/agent/listings/${id}`)).status).toBe(200);
+  });
+
+  test("works without photo storage", async () => {
+    const t = setup({ PHOTOS: undefined });
+    const { id } = (await t.call("/agent/listings", { method: "POST", body: { draft } })).body.listing as AgentListing;
+    expect((await t.call(`/agent/listings/${id}`, { method: "DELETE" })).status).toBe(204);
+  });
+});
+
 describe("public summary", () => {
   test("each copy line ends as a sentence instead of running on", () => {
     expect(summaryOf("大角咀港灣豪庭放盤。\n- 樓層：高層\n- 景觀／座向：內園景\n資料由代理提供。")).toBe(

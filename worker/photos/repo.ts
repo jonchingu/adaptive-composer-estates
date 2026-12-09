@@ -76,6 +76,13 @@ export function photosRepo(db: D1Database, bucket: R2Bucket) {
       }
     },
 
+    /** Deletes all of a listing's photos, files and rows, before the listing itself is deleted. */
+    async removeForListing(listingId: string) {
+      const { results } = await db.prepare("SELECT id FROM listing_photos WHERE listing_id = ?").bind(listingId).all<{ id: string }>();
+      await remove(results.map((r) => r.id));
+      return results.length;
+    },
+
     /** A photo with its listing's status; null when there is no such photo. */
     find: (id: string) =>
       db

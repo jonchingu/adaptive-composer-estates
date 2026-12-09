@@ -51,6 +51,7 @@ const photosFor = (c: { env: AppEnv["Bindings"] }, ids: string[] | undefined) =>
  *   POST  /api/agent/listings       { draft, status?, photos?, key? }   → 201 { listing, draft }; 200 when `key` was used before
  *   GET   /api/agent/listings/:id   → { listing, draft }
  *   PATCH /api/agent/listings/:id   { draft?, status?, photos? }        → { listing, draft }   hide: { status: "hidden" }
+ *   DELETE /api/agent/listings/:id  → 204; the listing and its photos (rows and files) are gone for good
  *   POST  /api/agent/photos         body: the JPEG, PNG or WebP         → 201 { photo: { id, width, height } }
  *   GET   /api/agent/photos/:id     → the image, whatever its listing's status
  *
@@ -86,6 +87,15 @@ export const agent = new Hono<AppEnv>()
     if (!(await repo.get(id))) throw new HttpError(404, "Not found");
     if (store && photos) await store.setForListing(id, photos);
     return c.json((await repo.update(id, change))!);
+  })
+  .delete("/listings/:id", limitAgentWrites, async (c) => {
+    const repo = agentRepo(c.env.DB);
+    const id = c.req.param("id");
+    if (!(await repo.get(id))) throw new HttpError(404, "Not found");
+    // Photos first: a listing deleted with its photos left behind would leave files nobody can reach.
+    if (c.env.PHOTOS) await photosRepo(c.env.DB, c.env.PHOTOS).removeForListing(id);
+    if (!(await repo.remove(id))) throw new HttpError(404, "Not found");
+    return c.body(null, 204);
   })
   .post("/photos", needsPhotos, imageOnly, limitAgentWrites, capBody(MAX_PHOTO_BYTES), async (c) => {
     const bytes = new Uint8Array(await c.req.arrayBuffer());

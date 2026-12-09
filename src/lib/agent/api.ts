@@ -40,3 +40,8 @@ export async function setListingStatus(token: string, id: string, status: AgentL
     body: JSON.stringify({ status }),
   });
 }
+
+/** Deletes the listing and its photos for good. */
+export async function deleteListing(token: string, id: string): Promise<void> {
+  await call(`/api/agent/listings/${encodeURIComponent(id)}`, token, { method: "DELETE" });
+}
