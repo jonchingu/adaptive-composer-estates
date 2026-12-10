@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Building2, ChevronLeft, Globe, Image, MapPin, Phone } from "lucide-react";
 import { type BuyingView, roomsText, salePsf } from "@/lib/estate/buying";
-import { type Listing, photoUrl } from "@/lib/estate/catalog";
+import { galleryTiles, type Listing, photoUrl } from "@/lib/estate/catalog";
 import { cn } from "@/lib/utils";
 
 const CHECKS = [
@@ -316,24 +316,37 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
   );
 }
 
-/** Three tiles, the picked one large. With photos they show the photos; without, colour blocks and 暫無相片. */
+/** Up to three tiles, the picked one large. With photos they show the photos; without, colour blocks and 暫無相片. */
 function Gallery({ listing, hero, onPick }: { listing: Listing; hero: number; onPick: (index: number) => void }) {
   const photos = listing.photos ?? [];
-  const count = Math.max(3, photos.length);
-  const slots = [hero, (hero + 1) % count, (hero + 2) % count];
+  const [main, ...side] = galleryTiles(photos.length, hero);
+  const label = (
+    <p className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-[12px] bg-white p-2 text-[16px] leading-6 font-semibold text-[#1f1f1f] shadow-sm">
+      <Image className="size-6" />
+      {photos.length ? `共 ${photos.length} 張相片` : "暫無相片"}
+    </p>
+  );
   return (
-    <div className="grid gap-3 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_397px]">
-      <PhotoButton listing={listing} index={slots[0]} className="h-[280px] lg:h-[440px]" onClick={() => onPick(slots[0])} />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
-        <PhotoButton listing={listing} index={slots[1]} className="h-[160px] lg:h-[214px]" onClick={() => onPick(slots[1])} />
-        <div className="relative">
-          <PhotoButton listing={listing} index={slots[2]} className="h-[160px] lg:h-[214px]" onClick={() => onPick(slots[2])} />
-          <p className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-[12px] bg-white p-2 text-[16px] leading-6 font-semibold text-[#1f1f1f] shadow-sm">
-            <Image className="size-6" />
-            {photos.length ? `共 ${photos.length} 張相片` : "暫無相片"}
-          </p>
-        </div>
+    <div className={cn("grid gap-3 lg:col-span-2", side.length && "lg:grid-cols-[minmax(0,1fr)_397px]")}>
+      <div className="relative">
+        <PhotoButton listing={listing} index={main} className="h-[280px] lg:h-[440px]" onClick={() => onPick(main)} />
+        {!side.length && label}
       </div>
+      {side.length > 0 && (
+        <div className={cn("grid gap-3 lg:grid-cols-1", side.length > 1 && "grid-cols-2")}>
+          {side.map((index, at) => (
+            <div key={index} className="relative">
+              <PhotoButton
+                listing={listing}
+                index={index}
+                className={cn("h-[160px]", side.length > 1 ? "lg:h-[214px]" : "lg:h-[440px]")}
+                onClick={() => onPick(index)}
+              />
+              {at === side.length - 1 && label}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
