@@ -209,7 +209,7 @@ The route also requires `Content-Type: application/json` (415 otherwise), which 
 
 **Behind a proxy** (for example Vercel rewriting `/api/*` to the Worker), the Worker sees the proxy's IP, so visitors share per-IP buckets: busy periods fall back to offline, and saves get 429. To count visitors, set `wrangler secret put PROXY_SECRET` (32+ characters) and have the proxy send it as `x-proxy-secret`, replacing any client value, with the visitor's IP first in `X-Forwarded-For`. Without a matching secret the Worker ignores forwarded headers, since anyone can call its URL directly. On Vercel this takes a `request.headers` transform on the route ([rewrites docs](https://vercel.com/docs/rewrites)); this repo doesn't configure it yet.
 
-**Ingestion.** Any source becomes text, the text becomes typed *observations*, and only observations ever change an estate:
+**Ingestion.** Any source becomes text, the text becomes typed *observations*, and only observations ever change an estate (applying one, or undoing it):
 
 ```
 PDF brochure ─┐
@@ -222,6 +222,7 @@ external SQL ─┘  (or Hyperdrive rows)              {estate_id, field,       
 - `POST /api/ingest` (multipart `file`) stores the original in R2 and enqueues it. PDFs, CSV/XLSX, PNG/JPG and text/HTML are supported.
 - `POST /api/ingest/sql` `{ name, query }` registers a read-only query against an external Postgres via Hyperdrive. A daily cron re-runs it. Uncomment `hyperdrive` in `wrangler.jsonc` first.
 - The queue consumer (`worker/ingest/consumer.ts`) extracts, chunks and structures each source. Observations at or above `AUTO_APPLY_CONFIDENCE` that match a known estate are applied. The rest wait in `GET /api/ingest/observations`, where you can `assign`, `apply` or `reject` them.
+- `POST /api/ingest/observations/:id/undo` puts back the value an applied observation replaced and returns it to review (`reject` it there if it was wrong). It answers 409 and changes nothing if the same field was changed later: undo the later one first. `GET /api/ingest/changes` lists every change and undo. Changes applied before migration `0009` have no recorded previous value and can't be undone. Re-running a source extracts it afresh, so with auto-apply on it can apply an undone value again.
 - Every observation keeps its source and chunk, so any value on an estate can be traced back to the document it came from.
 
 Workers AI has no local emulator. `bun dev` runs everything except extraction. Run `wrangler login` then `bun run dev:remote` to ingest locally.
