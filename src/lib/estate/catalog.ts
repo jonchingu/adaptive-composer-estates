@@ -118,28 +118,105 @@ export function applyFilters(listings: Listing[], filters: Filters, query = ""):
     .sort((a, b) => b.updated.localeCompare(a.updated) || b.belowMarket - a.belowMarket);
 }
 
-/** Pull a deal and a budget out of a free-text search, then keep the explicit filters. */
-export function filtersFromQuery(query: string, base: Filters): Filters {
+/** English names for the districts, so "rent in Sha Tin" reads like "租 沙田". */
+const DISTRICT_NAMES: Record<District, string[]> = {
+  元朗: ["yuen long"],
+  天水圍: ["tin shui wai"],
+  大埔: ["tai po"],
+  沙田: ["sha tin", "shatin"],
+  九龍: ["kowloon"],
+};
+
+/** Filler words left after the filters are read: not worth matching against listing text. */
+const FILLER = new Set([
+  "in",
+  "at",
+  "near",
+  "around",
+  "the",
+  "a",
+  "an",
+  "for",
+  "with",
+  "to",
+  "of",
+  "and",
+  "my",
+  "我想",
+  "想",
+  "搵",
+  "找",
+  "喺",
+  "嘅",
+  "的",
+  "或",
+  "和",
+  "同",
+]);
+
+export type ParsedQuery = { filters: Filters; rest: string };
+
+/**
+ * Read a free-text search: deal, district, budget and bedrooms become filters on top of `base`;
+ * what is left (`rest`) is matched against the listing text. Words that set a filter are taken out
+ * of `rest`, so "租 元朗" filters by rent and 元朗 instead of looking for "租" in the listings.
+ */
+export function parseQuery(query: string, base: Filters): ParsedQuery {
   const next: Filters = { ...base, kinds: [...base.kinds] };
-  if (/租/.test(query)) next.deal = "rent";
-  else if (/買/.test(query)) next.deal = "sale";
+  let rest = ` ${query.toLowerCase()} `;
+  const take = (pattern: RegExp) => {
+    const match = rest.match(pattern);
+    if (match) rest = rest.replace(pattern, " ");
+    return match;
+  };
+
+  if (take(/租(?:屋|盤|樓)?|\b(?:rental|renting|rent|lease|to let)\b/)) next.deal = "rent";
+  else if (take(/買(?:樓|盤)?|\b(?:for sale|buying|buy|sale|purchase)\b/)) next.deal = "sale";
+
   for (const district of DISTRICTS) {
-    if (query.includes(district)) next.district = district;
+    const names = [district, ...DISTRICT_NAMES[district]];
+    if (names.some((name) => take(new RegExp(name.replace(/ /g, "\\s*"))))) next.district = district;
   }
-  const wan = query.match(/(\d+(?:\.\d+)?)\s*萬/);
-  const monthly = query.match(/\$?\s*(\d{1,3}(?:,\d{3})+|\d{4,6})/);
+
+  const beds = take(/(\d+)\s*(?:房|bedrooms?|beds?|br|bd)(?![a-z])/);
+  if (beds) next.beds = Math.min(3, Math.max(1, Number(beds[1]))) as Filters["beds"];
+
+  // A sale budget in 萬. "以下" (under) and "以上" (over) pick the side of the 800 and 1,500 bands.
+  const wan = take(/(\d+(?:\.\d+)?)\s*萬\s*(或?以下|以內|內|或?以上)?/);
+  const monthly = !wan && next.deal !== "sale" ? take(/\$?\s*(\d{1,3}(?:,\d{3})+|\d{4,6})\s*(或?以下|以內|或?以上)?/) : null;
   if (wan) {
     next.deal = next.deal === "all" ? "sale" : next.deal;
-    const n = Number(wan[1]);
-    next.price = n < 800 ? "low" : n <= 1500 ? "mid" : "high";
-  } else if (monthly && next.deal !== "sale") {
+    next.price = band(Number(wan[1]), wan[2], 800, 1500);
+  } else if (monthly) {
     const n = Number(monthly[1].replace(/,/g, ""));
     if (n >= 3000) {
       next.deal = "rent";
-      next.price = n < 12_000 ? "low" : n <= 20_000 ? "mid" : "high";
+      next.price = band(n, monthly[2], 12_000, 20_000);
     }
   }
-  return next;
+
+  rest = rest
+    .replace(/以下|以上|以內|左右|預算|budget|under|below|over|above|max|within/g, " ")
+    .split(/\s+/)
+    .filter((word) => word && !FILLER.has(word))
+    .join(" ");
+  return { filters: next, rest };
+}
+
+/**
+ * The price band a budget means. The bands are low < lowTop, mid lowTop–midTop, high > midTop.
+ * "Under X" is low only when X is at or under lowTop; past that no single band holds every
+ * cheaper home, so the price stays open rather than hide them. "Over X" works the same way down.
+ */
+function band(n: number, side: string | undefined, lowTop: number, midTop: number): Filters["price"] {
+  if (side && /下|內/.test(side)) return n <= lowTop ? "low" : "any";
+  if (side && /上/.test(side)) return n >= midTop ? "high" : "any";
+  return n < lowTop ? "low" : n <= midTop ? "mid" : "high";
+}
+
+/** The filters a free-text search sets, on top of `base`. */
+export function filtersFromQuery(query: string, base: Filters): Filters {
+  return parseQuery(query, base).filters;
 }
 
 export function priceLabel(listing: Listing): { mark: string; amount: string } {

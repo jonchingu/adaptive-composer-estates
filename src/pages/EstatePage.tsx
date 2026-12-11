@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Sparkles, X } from "lucide-react";
+import { Dialog } from "radix-ui";
 import { FilterBar } from "@/components/estate/FilterBar";
 import { EstateTopBar } from "@/components/estate/TopBar";
 import { BuyDetail } from "@/pages/estate/BuyDetail";
@@ -7,8 +8,8 @@ import { useListingDetail, useListings } from "@/lib/estate/api";
 import {
   applyFilters,
   EMPTY_FILTERS,
-  filtersFromQuery,
   hasActiveFilters,
+  parseQuery,
   photoUrl,
   priceLabel,
   unitPrice,
@@ -24,7 +25,7 @@ const DEALS: { id: DealFilter; label: string }[] = [
   { id: "rent", label: "租屋" },
 ];
 
-function saleIdFromLocation(): string | null {
+function listingIdFromLocation(): string | null {
   const path = window.location.pathname.replace(/\/+$/, "");
   const match = path.match(/^\/estate\/([^/]+)$/);
   return match ? decodeURIComponent(match[1]) : null;
@@ -35,71 +36,96 @@ export function EstatePage() {
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
-  const [selected, setSelected] = useState<Listing | null>(null);
-  const [saleId, setSaleId] = useState<string | null>(saleIdFromLocation);
+  /** The filters before a search set its own, put back when the search closes. */
+  const beforeSearch = useRef<Filters>(EMPTY_FILTERS);
+  /** /estate/<id>: a sale opens its buying page, a rental opens the detail panel over the list. */
+  const [listingId, setListingId] = useState<string | null>(listingIdFromLocation);
+  /** The card just pressed, so its panel opens at once instead of waiting for the API. */
+  const [opened, setOpened] = useState<Listing | null>(null);
+  /** The card that opened the rental panel, which gets focus back when the panel closes. */
+  const openedFrom = useRef<HTMLElement | null>(null);
   const list = useListings();
   const all = useMemo(() => (list.status === "ok" ? list.data.listings : []), [list]);
-  const sale = useListingDetail(saleId);
-  const saleListing = sale?.status === "ok" && sale.data.buying ? sale.data.listing : null;
+  const detail = useListingDetail(listingId);
+  const loaded = detail?.status === "ok" ? detail.data : null;
+  const saleListing = loaded?.buying ? loaded.listing : null;
+  const rental =
+    loaded && !loaded.buying && loaded.listing.deal === "rent"
+      ? loaded.listing
+      : opened && opened.id === listingId && opened.deal === "rent"
+        ? opened
+        : null;
 
   useEffect(() => {
-    document.title = saleListing ? `${saleListing.name} · One Say` : "One Say 壹居";
-  }, [saleListing]);
+    const shown = saleListing ?? rental;
+    document.title = shown ? `${shown.name} · One Say` : "One Say 壹居";
+  }, [saleListing, rental]);
 
   useEffect(() => {
-    const sync = () => setSaleId(saleIdFromLocation());
+    const sync = () => setListingId(listingIdFromLocation());
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, []);
 
-  const results = useMemo(() => applyFilters(all, filters, searching ? query : ""), [all, filters, query, searching]);
+  // Words that set a filter (租, 元朗, 3房, 800萬以下) are not looked for in the listing text.
+  const rest = useMemo(() => (searching ? parseQuery(query, EMPTY_FILTERS).rest : ""), [query, searching]);
+  const results = useMemo(() => applyFilters(all, filters, rest), [all, filters, rest]);
   const showCount = filters.deal !== "all" || hasActiveFilters(filters) || searching;
 
-  const openSale = (id: string) => {
-    setSelected(null);
-    window.history.pushState({ sale: id }, "", `/estate/${id}`);
-    setSaleId(id);
+  const openListing = (listing: Listing, from: HTMLElement) => {
+    setOpened(listing);
+    openedFrom.current = from;
+    window.history.pushState({ listing: listing.id }, "", `/estate/${listing.id}`);
+    setListingId(listing.id);
   };
 
-  const closeSale = () => {
-    if (window.history.state?.sale) {
+  const closeListing = () => {
+    if (window.history.state?.listing) {
       window.history.back();
       return;
     }
     window.history.pushState(null, "", "/estate");
-    setSaleId(null);
+    setListingId(null);
   };
 
   const submitSearch = () => {
     const text = draft.trim();
     if (!text) return;
+    // A new search starts from the filters chosen before searching, not from the last search's.
+    if (!searching) beforeSearch.current = filters;
     setQuery(text);
-    setFilters((current) => filtersFromQuery(text, current));
+    setFilters(parseQuery(text, beforeSearch.current).filters);
     setSearching(true);
-    setSelected(null);
   };
 
-  if (saleId) {
+  const closeSearch = () => {
+    setSearching(false);
+    setQuery("");
+    setDraft("");
+    setFilters(beforeSearch.current);
+  };
+
+  if (listingId && !rental) {
     return (
       <div className="min-h-full bg-white text-[#1f1f1f]">
-        <EstateTopBar onHome={closeSale} />
-        {sale?.status === "ok" && saleListing && sale.data.buying ? (
-          <BuyDetail listing={saleListing} view={sale.data.buying} onBack={closeSale} />
-        ) : sale?.status === "loading" ? (
+        <EstateTopBar onHome={closeListing} />
+        {detail?.status === "ok" && saleListing && detail.data.buying ? (
+          <BuyDetail listing={saleListing} view={detail.data.buying} onBack={closeListing} />
+        ) : detail?.status === "loading" ? (
           <p className="mx-auto max-w-3xl px-6 py-16 text-[16px] text-[#70757a]" role="status">
             載入中…
           </p>
-        ) : sale?.status === "error" && !sale.notFound ? (
+        ) : detail?.status === "error" && !detail.notFound ? (
           <div className="mx-auto max-w-3xl px-6 py-16">
-            <p className="text-[16px]">暫時載入唔到這個買盤。</p>
-            <button type="button" onClick={sale.retry} className="mt-4 text-[14px] text-[#48020c] underline">
+            <p className="text-[16px]">暫時載入唔到這個樓盤。</p>
+            <button type="button" onClick={detail.retry} className="mt-4 text-[14px] text-[#48020c] underline">
               再試一次
             </button>
           </div>
         ) : (
           <div className="mx-auto max-w-3xl px-6 py-16">
-            <p className="text-[16px]">找不到這個買盤。</p>
-            <button type="button" onClick={closeSale} className="mt-4 text-[14px] text-[#48020c] underline">
+            <p className="text-[16px]">找不到這個樓盤。</p>
+            <button type="button" onClick={closeListing} className="mt-4 text-[14px] text-[#48020c] underline">
               返回樓盤
             </button>
           </div>
@@ -113,14 +139,7 @@ export function EstatePage() {
       <EstateTopBar />
 
       {searching ? (
-        <SearchBar
-          query={query}
-          onClose={() => {
-            setSearching(false);
-            setQuery("");
-            setDraft("");
-          }}
-        />
+        <SearchBar value={draft} onChange={setDraft} onSubmit={submitSearch} onClose={closeSearch} />
       ) : (
         <Hero value={draft} onChange={setDraft} onSubmit={submitSearch} />
       )}
@@ -191,7 +210,7 @@ export function EstatePage() {
             <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {results.map((listing) => (
                 <li key={listing.id}>
-                  <ListingCard listing={listing} onOpen={() => (listing.deal === "sale" ? openSale(listing.id) : setSelected(listing))} />
+                  <ListingCard listing={listing} onOpen={(card) => openListing(listing, card)} />
                 </li>
               ))}
             </ul>
@@ -200,7 +219,7 @@ export function EstatePage() {
         {searching && <Assistant query={query} results={results} />}
       </main>
 
-      {selected && <Detail listing={selected} onClose={() => setSelected(null)} />}
+      <Detail listing={rental} onClose={closeListing} returnFocus={openedFrom} />
     </div>
   );
 }
@@ -240,10 +259,39 @@ function Hero({ value, onChange, onSubmit }: { value: string; onChange: (value: 
   );
 }
 
-function SearchBar({ query, onClose }: { query: string; onClose: () => void }) {
+function SearchBar({
+  value,
+  onChange,
+  onSubmit,
+  onClose,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  onClose: () => void;
+}) {
+  // The search stays editable: change a word and press Enter to search again.
   return (
-    <div className="flex items-center justify-end gap-3 border-b border-[#eceae6] bg-white px-6 py-3">
-      <p className="mr-auto max-w-[50%] truncate text-[15px] text-[#3d3a36]">{query}</p>
+    <form
+      className="flex items-center gap-3 border-b border-[#eceae6] bg-white px-6 py-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      <Sparkles className="size-4 shrink-0 text-[#7a2430]" />
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+        }}
+        aria-label="搜尋樓盤"
+        className="h-9 min-w-0 flex-1 bg-transparent text-[15px] text-[#3d3a36] outline-none"
+      />
+      <button type="submit" aria-label="搜尋" className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]">
+        <Search className="size-4" />
+      </button>
       <button
         type="button"
         aria-label="關閉搜尋"
@@ -252,17 +300,17 @@ function SearchBar({ query, onClose }: { query: string; onClose: () => void }) {
       >
         <X className="size-4" />
       </button>
-    </div>
+    </form>
   );
 }
 
-function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void }) {
+function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: (card: HTMLButtonElement) => void }) {
   const price = priceLabel(listing);
   const cover = listing.photos?.[0];
   return (
     <button
       type="button"
-      onClick={onOpen}
+      onClick={(event) => onOpen(event.currentTarget)}
       className="block w-full overflow-hidden rounded-2xl bg-white text-left shadow-[0_8px_24px_rgba(40,30,20,0.06)]"
     >
       <span
@@ -333,56 +381,82 @@ function Assistant({ query, results }: { query: string; results: Listing[] }) {
   );
 }
 
-function Detail({ listing, onClose }: { listing: Listing; onClose: () => void }) {
+/** A rental's panel. A Radix dialog: Escape and the backdrop close it, focus stays inside and returns to the card. */
+function Detail({
+  listing,
+  onClose,
+  returnFocus,
+}: {
+  listing: Listing | null;
+  onClose: () => void;
+  returnFocus: React.RefObject<HTMLElement | null>;
+}) {
+  return (
+    <Dialog.Root open={!!listing} onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            // Closing by Back unmounts the panel after the page has moved on; send focus to the card by hand.
+            const card = returnFocus.current;
+            if (card?.isConnected) {
+              event.preventDefault();
+              card.focus({ preventScroll: true });
+            }
+          }}
+          className="fixed inset-y-0 right-0 z-50 h-full w-full max-w-[560px] overflow-y-auto bg-white p-6 text-[#1c1b19] shadow-2xl outline-none"
+        >
+          {listing && <DetailBody listing={listing} />}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function DetailBody({ listing }: { listing: Listing }) {
   const price = priceLabel(listing);
   const sale = listing.deal === "sale";
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={onClose}>
-      <article className="h-full w-full max-w-[560px] overflow-y-auto bg-white p-6 shadow-2xl" onClick={(event) => event.stopPropagation()}>
-        <div className="flex items-start justify-between gap-4">
-          <p className="text-[13px] text-[#6d6962]">
-            {sale ? "買樓" : "租屋"} / {listing.district} / {listing.kind}
-          </p>
-          <button
-            type="button"
-            aria-label="關閉"
-            onClick={onClose}
-            className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-        <DrawerPhotos listing={listing} />
-        <h2 className="mt-5 text-[28px] leading-9 font-semibold break-words">{listing.title || listing.name}</h2>
-        {listing.sample && <SampleMark className="mt-2" />}
-        <p className="mt-1 text-[14px] text-[#6d6962]">
-          {listing.address} · 最後更新於 {listing.updated}
+    <>
+      <div className="flex items-start justify-between gap-4">
+        <p className="text-[13px] text-[#6d6962]">
+          {sale ? "買樓" : "租屋"} / {listing.district} / {listing.kind}
         </p>
-        <p className="mt-3 text-[24px] font-semibold">
-          <span className="mr-1 text-[14px] font-normal text-[#6d6962]">{price.mark}</span>
-          {price.amount}
-        </p>
-        <p className="mt-4 text-[15px] leading-7">{listing.summary}</p>
-        <div className="mt-5 flex flex-wrap gap-2">
-          {listing.tags.map((tag) => (
-            <span key={tag} className="rounded-full bg-[#f3f1ec] px-3 py-1 text-[13px]">
-              {tag}
-            </span>
-          ))}
-        </div>
-        <h3 className="mt-8 text-[18px] font-semibold">詳情</h3>
-        <dl className="mt-3 grid grid-cols-3 gap-3">
-          <Fact k="實用面積" v={`${listing.sqft.toLocaleString("en-HK")} 呎`} />
-          <Fact k="間隔" v={`${listing.beds} 房 ${listing.baths} 浴室`} />
-          <Fact k="樓層" v={listing.floor} />
-        </dl>
-        <p className="mt-4 text-[13px] text-[#6d6962]">
-          {unitPrice(listing)}
-          {/* Only the demo rentals state that rates are included. */}
-          {sale ? " · 自住 / 投資" : listing.sample ? " · 月租已包差餉" : ""}
-        </p>
-      </article>
-    </div>
+        <Dialog.Close aria-label="關閉" className="grid size-9 place-items-center rounded-full hover:bg-[#f3f1ec]">
+          <X className="size-4" />
+        </Dialog.Close>
+      </div>
+      <DrawerPhotos listing={listing} />
+      <Dialog.Title className="mt-5 text-[28px] leading-9 font-semibold break-words">{listing.title || listing.name}</Dialog.Title>
+      {listing.sample && <SampleMark className="mt-2" />}
+      <p className="mt-1 text-[14px] text-[#6d6962]">
+        {listing.address} · 最後更新於 {listing.updated}
+      </p>
+      <p className="mt-3 text-[24px] font-semibold">
+        <span className="mr-1 text-[14px] font-normal text-[#6d6962]">{price.mark}</span>
+        {price.amount}
+      </p>
+      <p className="mt-4 text-[15px] leading-7">{listing.summary}</p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        {listing.tags.map((tag) => (
+          <span key={tag} className="rounded-full bg-[#f3f1ec] px-3 py-1 text-[13px]">
+            {tag}
+          </span>
+        ))}
+      </div>
+      <h3 className="mt-8 text-[18px] font-semibold">詳情</h3>
+      <dl className="mt-3 grid grid-cols-3 gap-3">
+        <Fact k="實用面積" v={`${listing.sqft.toLocaleString("en-HK")} 呎`} />
+        <Fact k="間隔" v={`${listing.beds} 房 ${listing.baths} 浴室`} />
+        <Fact k="樓層" v={listing.floor} />
+      </dl>
+      <p className="mt-4 text-[13px] text-[#6d6962]">
+        {unitPrice(listing)}
+        {/* Only the demo rentals state that rates are included. */}
+        {sale ? " · 自住 / 投資" : listing.sample ? " · 月租已包差餉" : ""}
+      </p>
+    </>
   );
 }
 
