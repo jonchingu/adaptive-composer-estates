@@ -10,7 +10,7 @@ outcome:
 
 # Quick-listing fixes and listing photos (R2)
 
-Status: the quick-listing fixes and photos are on `main` and live since 2026-12-10. Still only on `feat/agent-photos` (which has `main` merged in): the GPS fix for pictures appended to a JPEG, the fix for a repeated publish answering 400, and deleting a listing. Not deployed: the live AGENT_TOKEN is still the exposed one and must be replaced first. On 2026-12-12 the API checks in step 4 and the slide to delete passed on the merged branch; steps 2 and 3 were not repeated.
+Status: all of it is on `main` and live since 2026-12-13 (about 08:25 KST), including the GPS fix for pictures appended to a JPEG, the repeated-publish fix and deleting a listing. AGENT_TOKEN was replaced first, and the old one now answers 401. Checked live: `/api/listings` 200, and `/api/agent/listings` and an agent DELETE without a token 401. Still to do: the signed-in checks in step 8. Steps 2 and 3 were not repeated in full on the merged build.
 
 ## Retest checklist, 2026-12-09
 
