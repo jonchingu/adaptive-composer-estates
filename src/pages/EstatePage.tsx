@@ -107,7 +107,7 @@ export function EstatePage() {
 
   if (listingId && !rental) {
     return (
-      <div className="min-h-full bg-white text-[#1f1f1f]">
+      <div className="min-h-dvh bg-white text-[#1f1f1f]">
         <EstateTopBar onHome={closeListing} />
         {detail?.status === "ok" && saleListing && detail.data.buying ? (
           <BuyDetail listing={saleListing} view={detail.data.buying} onBack={closeListing} />
@@ -135,7 +135,7 @@ export function EstatePage() {
   }
 
   return (
-    <div className="min-h-full bg-[#f7f6f3] text-[#1c1b19]">
+    <div className="min-h-dvh bg-[#f7f6f3] text-[#1c1b19]">
       <EstateTopBar />
 
       {searching ? (
