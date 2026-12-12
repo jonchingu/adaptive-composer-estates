@@ -384,7 +384,15 @@ export function Shapeshift() {
         </div>
       </main>
 
-      <IntentPalette open={paletteOpen} onOpenChange={setPaletteOpen} onPick={pick} />
+      <IntentPalette
+        open={paletteOpen}
+        onOpenChange={(open) => {
+          setPaletteOpen(open);
+          // Escape or a click outside: back to typing, as after a pick.
+          if (!open) requestAnimationFrame(() => inputRef.current?.focus());
+        }}
+        onPick={pick}
+      />
       <LatencyHud {...hud} large={flags.demo} />
       {flags.debug && <DebugPanel result={result} mem={mem} gated={gated} />}
     </MotionConfig>
