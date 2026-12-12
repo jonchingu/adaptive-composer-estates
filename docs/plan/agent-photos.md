@@ -10,7 +10,7 @@ outcome:
 
 # Quick-listing fixes and listing photos (R2)
 
-Status: built on branch `feat/agent-photos` (local commits on `integrate/agent-pages`). Not pushed, merged or deployed. The R2 bucket `onesay-photos` exists (APAC, no public r2.dev URL). A new AGENT_TOKEN is still needed.
+Status: the quick-listing fixes and photos are on `main` and live since 2026-12-10. Still only on `feat/agent-photos` (which has `main` merged in): the GPS fix for pictures appended to a JPEG, the fix for a repeated publish answering 400, and deleting a listing. Not deployed: the live AGENT_TOKEN is still the exposed one and must be replaced first. On 2026-12-12 the API checks in step 4 and the slide to delete passed on the merged branch; steps 2 and 3 were not repeated.
 
 ## Retest checklist, 2026-12-09
 
