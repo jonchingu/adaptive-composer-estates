@@ -4,7 +4,7 @@ import { requireAdmin } from "../auth";
 import type { AppEnv } from "../env";
 import { HttpError } from "../http";
 import { kindOf } from "../ingest/chunk";
-import { applyObservation, type ObservationRow } from "../ingest/observations";
+import { applyObservation, type ObservationRow, undoObservation } from "../ingest/observations";
 
 const MAX_UPLOAD = 25 * 1024 * 1024;
 
@@ -30,7 +30,9 @@ const assignBody = z.object({ estate_id: z.string().min(1).max(16) });
  *   GET  /api/ingest/sources          recent sources with status
  *   GET  /api/ingest/sources/:id      one source, its chunk count and observations
  *   GET  /api/ingest/observations     ?status=pending (default) · applied · rejected
- *   POST /api/ingest/observations/:id/apply | /reject | /assign { estate_id }
+ *   POST /api/ingest/observations/:id/apply | /reject | /assign { estate_id }   pending only
+ *   POST /api/ingest/observations/:id/undo   restore the value from before it was applied
+ *   GET  /api/ingest/changes          what changed on estates, newest first · ?estate_id=
  */
 export const ingest = new Hono<AppEnv>()
   // Must stay first: Hono only applies these to the routes registered after them.
@@ -112,21 +114,37 @@ export const ingest = new Hono<AppEnv>()
   })
 
   .post("/observations/:id/apply", async (c) => {
-    const row = await observation(c.env.DB, c.req.param("id"));
-    if (row.status !== "pending") throw new HttpError(409, `Observation is ${row.status}`);
+    const row = await pendingObservation(c.env.DB, c.req.param("id"));
     const res = await applyObservation(c.env.DB, row);
     if (!res.ok) throw new HttpError(409, res.reason);
     return c.json({ id: row.id, status: "applied" });
   })
 
-  .post("/observations/:id/reject", async (c) => {
+  .post("/observations/:id/undo", async (c) => {
     const row = await observation(c.env.DB, c.req.param("id"));
+    if (row.status !== "applied") throw new HttpError(409, `Observation is ${row.status}`);
+    const res = await undoObservation(c.env.DB, row);
+    if (!res.ok) throw new HttpError(409, res.reason);
+    return c.json({ id: row.id, status: "pending" });
+  })
+
+  .get("/changes", async (c) => {
+    const estate = c.req.query("estate_id") ?? null;
+    const { results } = await c.env.DB.prepare("SELECT * FROM estate_changes WHERE ?1 IS NULL OR estate_id = ?1 ORDER BY id DESC LIMIT 200")
+      .bind(estate)
+      .all();
+    return c.json({ changes: results });
+  })
+
+  .post("/observations/:id/reject", async (c) => {
+    // An applied observation has to be undone first, or the estate would keep a value marked as rejected.
+    const row = await pendingObservation(c.env.DB, c.req.param("id"));
     await c.env.DB.prepare("UPDATE observations SET status = 'rejected' WHERE id = ?").bind(row.id).run();
     return c.json({ id: row.id, status: "rejected" });
   })
 
   .post("/observations/:id/assign", async (c) => {
-    const row = await observation(c.env.DB, c.req.param("id"));
+    const row = await pendingObservation(c.env.DB, c.req.param("id"));
     const { estate_id } = assignBody.parse(await c.req.json());
     if (!(await c.env.DB.prepare("SELECT 1 FROM estates WHERE id = ?").bind(estate_id).first()))
       throw new HttpError(404, `Unknown estate ${estate_id}`);
@@ -137,5 +155,11 @@ export const ingest = new Hono<AppEnv>()
 async function observation(db: D1Database, id: string) {
   const row = await db.prepare("SELECT * FROM observations WHERE id = ?").bind(Number(id)).first<ObservationRow>();
   if (!row) throw new HttpError(404, "Not found");
+  return row;
+}
+
+async function pendingObservation(db: D1Database, id: string) {
+  const row = await observation(db, id);
+  if (row.status !== "pending") throw new HttpError(409, `Observation is ${row.status}`);
   return row;
 }

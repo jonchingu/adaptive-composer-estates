@@ -42,6 +42,16 @@ export type Listing = {
 /** Where a listing's photo is served (worker/routes/photos.ts). Only published listings' photos are. */
 export const photoUrl = (id: string) => `/api/photos/${encodeURIComponent(id)}`;
 
+/**
+ * The sale page's gallery: up to three tiles starting from the picked one, as photo indexes. A listing
+ * with one or two photos gets that many tiles, never a blank one beside real photos. One with none gets
+ * three, drawn as colour blocks.
+ */
+export function galleryTiles(photoCount: number, hero: number): number[] {
+  const count = photoCount || 3;
+  return Array.from({ length: Math.min(3, count) }, (_, i) => (hero + i) % count);
+}
+
 export const DISTRICTS: District[] = ["元朗", "天水圍", "大埔", "沙田", "九龍"];
 export const KINDS: Kind[] = ["村屋", "私人屋苑", "豪宅", "唐樓"];
 export const TAGS = ["少有戶型", "低密度屋苑", "海景單位", "名校網", "連車位", "近地鐵站"] as const;

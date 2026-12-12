@@ -91,6 +91,26 @@
   color-scheme: light;
 }
 
+/* One Say (the estate pages): the shadcn tokens in its maroon, so ui/ components come out on brand.
+   Put the class on anything portalled out of the page too (popover, sheet). */
+.theme-onesay {
+  --primary: #48020c;
+  --primary-foreground: #ffffff;
+  --accent: #f8eee9;
+  --accent-foreground: #48020c;
+  --ring: #48020c;
+  --brand: #48020c;
+  --brand-soft: #f8eee9;
+  --foreground: #1c1b19;
+  --popover-foreground: #1c1b19;
+  --border: #e6e3de;
+  --input: #dad6cf;
+}
+/* One Say's menus are square: beats the panel radius set on every popover further down. */
+.theme-onesay[data-slot="popover-content"] {
+  border-radius: 4px;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
