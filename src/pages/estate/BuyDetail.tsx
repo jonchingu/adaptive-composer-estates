@@ -11,7 +11,17 @@ const CHECKS = [
 ];
 
 /** The buying page. The API builds `view` (worker/listings/repo.ts); this only renders it. */
-export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: BuyingView; onBack: () => void }) {
+export function BuyDetail({
+  listing,
+  view,
+  onBack,
+  onEstate,
+}: {
+  listing: Listing;
+  view: BuyingView;
+  onBack: () => void;
+  onEstate: () => void;
+}) {
   const [hero, setHero] = useState(0);
   const [chip, setChip] = useState(0);
   const [more, setMore] = useState(false);
@@ -124,7 +134,7 @@ export function BuyDetail({ listing, view, onBack }: { listing: Listing; view: B
               <Fact label="樓層" value={view.floorBand} hint={view.floorNo || listing.kind} />
               <Fact label="小學校網" value={view.primaryNet} hint="查看校網" />
               <Fact label="中學校網" value={view.secondaryNet} hint="查看校網" />
-              <Fact label="地區屋苑" value={listing.name} hint="屋苑成交價、圖則等資料" />
+              <Fact label="地區屋苑" value={listing.name} hint="查看同屋苑樓盤" onHint={onEstate} />
             </div>
             {note && <p className="mt-3 text-[14px] text-[#70757a]">{note}</p>}
           </section>

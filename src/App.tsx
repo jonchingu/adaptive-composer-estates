@@ -1,5 +1,6 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { placeFromPath } from "@/lib/estate/paths";
 import { AgentPage } from "@/pages/AgentPage";
 import { ErrorBoundary } from "@/pages/ErrorBoundary";
 import { EstatePage } from "@/pages/EstatePage";
@@ -19,7 +20,7 @@ const ROUTES: Record<string, () => React.ReactNode> = {
 
 export function App() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
-  const Page = path === "/estate" || /^\/estate\/[^/]+$/.test(path) ? EstatePage : (ROUTES[path] ?? NotFoundPage);
+  const Page = placeFromPath(path) ? EstatePage : (ROUTES[path] ?? NotFoundPage);
   return (
     <TooltipProvider>
       <ErrorBoundary>
