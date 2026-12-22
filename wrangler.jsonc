@@ -9,7 +9,7 @@
   // The SPA. Every non-API path falls back to index.html; /api/* always reaches the Worker.
   "assets": {
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*", "/tools/audio", "/tools/audio/"],
   },
 
   // estates, saved, sources, chunks, observations. Schema in migrations/.
