@@ -221,7 +221,7 @@ export function formatSale(t: Transaction): EstateSale {
   };
 }
 
-function daysAgo(iso: string, now: number): string {
+export function daysAgo(iso: string, now: number): string {
   const then = new Date(`${iso}T00:00:00Z`).getTime();
   const days = Math.max(0, Math.round((now - then) / 86_400_000));
   if (days === 0) return "今天";
