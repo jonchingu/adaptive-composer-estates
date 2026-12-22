@@ -91,7 +91,7 @@ Read the token into a shell variable without echoing it, e.g. `T=$(grep '^AGENT_
 - [ ] A file over 3 MB → 413. No token → 401.
 - [ ] The upload not yet saved: `/api/photos/<id>` → 404, `cache-control: no-store`.
 - [ ] `POST /api/agent/listings` with a made-up photo id and a `key` → 400, and **no** listing is created. Repeat with good ids and the same key → 201 with the photos. Repeat again → 200, the same listing, photos included.
-- [ ] A published photo: 200, `content-type` image/…, `cache-control: public, max-age=86400`, `x-content-type-options: nosniff`, `content-security-policy: default-src 'none'; sandbox`. With `If-None-Match: "<id>"` → 304.
+- [ ] A published photo: 200, `content-type` image/…, `cache-control: public, no-cache`, `x-content-type-options: nosniff`, `content-security-policy: default-src 'none'; sandbox`. With `If-None-Match: "<id>"` → 304.
 - [ ] `/api/agent/photos/<id>` sends `cache-control: no-store` and the same CSP.
 - [ ] `DELETE /api/agent/listings/<id>` with no token → 401. On a demo row's id → 404, and the row is still there. On the agent's listing → 204. Then `GET` on it → 404, its photos are 404 on both routes, and `.wrangler/state/v3/r2/onesay-photos/blobs` has fewer files. Deleting it again → 404.
 - [ ] `/api/photos/../x`, an uppercase id, and a 32-char non-hex id → 404.
@@ -104,7 +104,7 @@ Read the token into a shell variable without echoing it, e.g. `T=$(grep '^AGENT_
 ### 6. Before deploying (you)
 
 - [x] (2026-12-13; the old token now answers 401) Replace the exposed token: `wrangler secret put AGENT_TOKEN -c wrangler.d1.jsonc`, with a new value of 32+ random characters. Keep it in your password manager, not in chat or files.
-- [ ] **Still to decide.** Decide how browser caching should work when a listing is hidden. As built, a browser that already loaded a photo may keep showing it for up to a day.
+- [x] Decide how browser caching should work when a listing is hidden. Decided 2026-12-23: browsers check with the server every time, so a hidden photo is gone on the next load. Live since then.
 - [x] Merge ~~or open a PR for~~ `feat/agent-photos` ~~(it is based on `integrate/agent-pages`, which hasn't been merged yet)~~. Both branches are in `main`. Don't merge `feat/listing-yield` or `claude/filter-menu-58dd66` with it (on 2026-12-22 neither was in `main`).
 
 ### 7. Deploy, in this order
@@ -126,7 +126,8 @@ Read the token into a shell variable without echoing it, e.g. `T=$(grep '^AGENT_
 
 ## Decisions
 
-- 2026-12-09: Photos are served only through the Worker (`/api/photos/:id`), never from a public bucket, so hiding a listing stops them at once at the Worker. Browsers may cache them for a day.
+- 2026-12-09: Photos are served only through the Worker (`/api/photos/:id`), never from a public bucket, so hiding a listing stops them at once at the Worker.
 - 2026-12-09: The server caps uploads at 3 MB. The browser resizes photos to a JPEG of at most 1600px first.
 - 2026-12-09: Unsaved uploads are capped at 100 and swept after a day by the daily cron.
 - 2026-12-09: Added `DELETE /api/agent/listings/:id`. It deletes the photo files, then their rows, then the listing, and can't be undone. Demo rows can't be deleted. In `/agent` the delete sits behind a slide-to-confirm dialog.
+- 2026-12-23: Photos are sent with `no-cache` instead of a one-day cache. Vercel's CDN had also been keeping copies for up to a day, so a hidden photo could still reach new visitors. Copies made before the change expire by 2026-12-24.
