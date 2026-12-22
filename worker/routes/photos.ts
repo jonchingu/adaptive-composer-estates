@@ -5,10 +5,10 @@ import { PHOTO_ID, photoKey, photosRepo } from "../photos/repo";
 /**
  * GET /api/photos/:id: a published listing's photo. The bucket is never public, so a photo stops being
  * served as soon as its listing is hidden, and an upload not yet saved with a listing is never served.
- * A photo id never changes content, so browsers may keep it a day; caches can show a newly hidden
- * listing's photo until then, but nothing links to it any more.
+ * Browsers may keep a photo but must check here before showing it again (a small 304 when it is still
+ * published), so a hidden listing's photo is gone on the next load.
  */
-export const CACHE = "public, max-age=86400";
+export const CACHE = "public, no-cache";
 
 const notFound = { error: "Not found" };
 

@@ -452,7 +452,7 @@ describe("listing photos", () => {
     const served = await call(`/photos/${ids[2]}`, { token: null });
     expect(served.status).toBe(200);
     expect(served.headers.get("content-type")).toBe("image/jpeg");
-    expect(served.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(served.headers.get("cache-control")).toBe("public, no-cache");
     expect(served.headers.get("x-content-type-options")).toBe("nosniff");
     expect(sniff(served.bytes!)).toBe("image/jpeg");
     expect((await call(`/photos/${ids[2]}`, { token: null, headers: { "if-none-match": `"${ids[2]}"` } })).status).toBe(304);
@@ -470,6 +470,8 @@ describe("listing photos", () => {
     const hidden = await call(`/photos/${ids[0]}`, { token: null });
     expect(hidden.status).toBe(404);
     expect(hidden.headers.get("cache-control")).toBe("no-store");
+    // A browser that already has the photo is refused too.
+    expect((await call(`/photos/${ids[0]}`, { token: null, headers: { "if-none-match": `"${ids[0]}"` } })).status).toBe(404);
     expect((await call(`/agent/photos/${ids[0]}`)).status).toBe(200);
     for (const bad of ["../secrets", "x".repeat(32), ids[0].toUpperCase()]) expect((await call(`/photos/${bad}`, { token: null })).status).toBe(404);
   });
