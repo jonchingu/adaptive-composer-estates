@@ -103,18 +103,18 @@ Read the token into a shell variable without echoing it, e.g. `T=$(grep '^AGENT_
 
 ### 6. Before deploying (you)
 
-- [ ] Replace the exposed token: `wrangler secret put AGENT_TOKEN -c wrangler.d1.jsonc`, with a new value of 32+ random characters. Keep it in your password manager, not in chat or files.
-- [ ] Decide how browser caching should work when a listing is hidden. As built, a browser that already loaded a photo may keep showing it for up to a day.
-- [ ] Merge or open a PR for `feat/agent-photos` (it is based on `integrate/agent-pages`, which hasn't been merged yet). Don't merge `feat/listing-yield` or `claude/filter-menu-58dd66` with it.
+- [x] (2026-12-13; the old token now answers 401) Replace the exposed token: `wrangler secret put AGENT_TOKEN -c wrangler.d1.jsonc`, with a new value of 32+ random characters. Keep it in your password manager, not in chat or files.
+- [ ] **Still to decide.** Decide how browser caching should work when a listing is hidden. As built, a browser that already loaded a photo may keep showing it for up to a day.
+- [x] Merge ~~or open a PR for~~ `feat/agent-photos` ~~(it is based on `integrate/agent-pages`, which hasn't been merged yet)~~. Both branches are in `main`. Don't merge `feat/listing-yield` or `claude/filter-menu-58dd66` with it (on 2026-12-22 neither was in `main`).
 
 ### 7. Deploy, in this order
 
-1. [ ] `bunx wrangler d1 migrations apply estates --remote -c wrangler.d1.jsonc`. Only 0008 should be pending.
-2. [ ] Secrets are set (step 6).
-3. [ ] `bun run deploy:d1`, **not** `bun run deploy`. The output lists the `PHOTOS` R2 binding.
-4. [ ] Live Worker: `/api/listings` → 200, and `/api/agent/listings` without a token → 401.
-5. [ ] `bun run build:vercel`. It must **not** warn "No PROXY_SECRET".
-6. [ ] `vercel deploy --prebuilt --prod`.
+1. [x] ~~`bunx wrangler d1 migrations apply estates --remote -c wrangler.d1.jsonc`. Only 0008 should be pending.~~ Not needed: nothing was pending on 2026-12-13.
+2. [x] Secrets are set (step 6).
+3. [x] `bun run deploy:d1`, **not** `bun run deploy`. The output lists the `PHOTOS` R2 binding.
+4. [x] Live Worker: `/api/listings` → 200, and `/api/agent/listings` without a token → 401.
+5. [x] `bun run build:vercel`. It must **not** warn "No PROXY_SECRET".
+6. [x] `vercel deploy --prebuilt --prod`. Deployed 2026-12-13.
 
 ### 8. After the deploy (live site)
 
